@@ -17,6 +17,7 @@ export const BIODATA_SKIP_KEYS = new Set(["heightUnit", "height_unit"]);
 /** Maps export payload keys to admin.privacyFields.fields translation keys. */
 export const BIODATA_PRIVACY_LABEL_ALIASES: Record<string, string> = {
   heightCm: "height",
+  height_cm: "height",
   smokingHabit: "smoking_habit",
   hasBeard: "has_beard",
   childrenCount: "children_count",
@@ -343,8 +344,11 @@ export function formatBiodataFieldValue(
     return "—";
   }
 
-  if (key === "heightCm" && personal?.heightCm != null) {
-    return formatHeightFromCm(personal.heightCm) ?? "—";
+  if (
+    (key === "heightCm" || key === "height_cm") &&
+    typeof value === "number"
+  ) {
+    return formatHeightFromCm(value) ?? "—";
   }
 
   if (key === "weight" && typeof value === "number") {
@@ -362,7 +366,10 @@ export function formatBiodataFieldValue(
   }
 
   if (
-    (key === "heightMinCm" || key === "heightMaxCm") &&
+    (key === "heightMinCm" ||
+      key === "heightMaxCm" ||
+      key === "height_min_cm" ||
+      key === "height_max_cm") &&
     typeof value === "number"
   ) {
     return formatHeightFromCm(value) ?? "—";
