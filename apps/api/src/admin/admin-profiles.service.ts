@@ -57,6 +57,8 @@ export type AdminNeedsChangeReason =
   | 'identity'
   | 'contact_phone';
 
+export type AdminPendingReviewReason = AdminNeedsChangeReason;
+
 export type AdminProfilesQuery = {
   page?: number;
   limit?: number;
@@ -413,15 +415,58 @@ export class AdminProfilesService {
         { phoneReviewStatus: MediaReviewStatus.rejected },
         {
           profile: {
-            OR: [
-              { profileBiodataReviewStatus: MediaReviewStatus.rejected },
-              { photos: { some: { status: MediaReviewStatus.rejected } } },
-              {
-                nidDocuments: {
-                  some: { status: MediaReviewStatus.rejected },
+            is: {
+              OR: [
+                { profileBiodataReviewStatus: MediaReviewStatus.rejected },
+                { photos: { some: { status: MediaReviewStatus.rejected } } },
+                {
+                  nidDocuments: {
+                    some: { status: MediaReviewStatus.rejected },
+                  },
                 },
-              },
-            ],
+              ],
+            },
+          },
+        },
+      ],
+    };
+  }
+
+  /**
+   * Prefer this over `NOT: rejectionWhere()`.
+   * SQL `NOT (nullable = rejected)` excludes NULL phoneReviewStatus rows.
+   */
+  private withoutRejectionWhere(): Prisma.UserWhereInput {
+    return {
+      AND: [
+        {
+          OR: [
+            { phoneReviewStatus: null },
+            { phoneReviewStatus: { not: MediaReviewStatus.rejected } },
+          ],
+        },
+        {
+          profile: {
+            is: {
+              AND: [
+                {
+                  OR: [
+                    { profileBiodataReviewStatus: null },
+                    {
+                      profileBiodataReviewStatus: {
+                        not: MediaReviewStatus.rejected,
+                      },
+                    },
+                  ],
+                },
+                { photos: { none: { status: MediaReviewStatus.rejected } } },
+                {
+                  nidDocuments: {
+                    none: { status: MediaReviewStatus.rejected },
+                  },
+                },
+              ],
+            },
           },
         },
       ],
@@ -434,15 +479,54 @@ export class AdminProfilesService {
         { phoneReviewStatus: MediaReviewStatus.pending },
         {
           profile: {
-            OR: [
-              { profileBiodataReviewStatus: MediaReviewStatus.pending },
-              { photos: { some: { status: MediaReviewStatus.pending } } },
-              {
-                nidDocuments: {
-                  some: { status: MediaReviewStatus.pending },
+            is: {
+              OR: [
+                { profileBiodataReviewStatus: MediaReviewStatus.pending },
+                { photos: { some: { status: MediaReviewStatus.pending } } },
+                {
+                  nidDocuments: {
+                    some: { status: MediaReviewStatus.pending },
+                  },
                 },
-              },
-            ],
+              ],
+            },
+          },
+        },
+      ],
+    };
+  }
+
+  private withoutPendingReviewWhere(): Prisma.UserWhereInput {
+    return {
+      AND: [
+        {
+          OR: [
+            { phoneReviewStatus: null },
+            { phoneReviewStatus: { not: MediaReviewStatus.pending } },
+          ],
+        },
+        {
+          profile: {
+            is: {
+              AND: [
+                {
+                  OR: [
+                    { profileBiodataReviewStatus: null },
+                    {
+                      profileBiodataReviewStatus: {
+                        not: MediaReviewStatus.pending,
+                      },
+                    },
+                  ],
+                },
+                { photos: { none: { status: MediaReviewStatus.pending } } },
+                {
+                  nidDocuments: {
+                    none: { status: MediaReviewStatus.pending },
+                  },
+                },
+              ],
+            },
           },
         },
       ],
@@ -470,10 +554,19 @@ export class AdminProfilesService {
       case 'verified':
         where.isActive = true;
         where.profile = { is: { isVerified: true, isPaused: false } };
+        where.AND = [
+          ...(Array.isArray(where.AND)
+            ? where.AND
+            : where.AND
+              ? [where.AND]
+              : []),
+          this.withoutRejectionWhere(),
+          this.withoutPendingReviewWhere(),
+        ];
         return;
       case 'needs_changes':
         where.isActive = true;
-        where.profile = { is: { isVerified: false, isPaused: false } };
+        where.profile = { is: { isPaused: false } };
         where.AND = [
           ...(Array.isArray(where.AND)
             ? where.AND
@@ -485,7 +578,7 @@ export class AdminProfilesService {
         return;
       case 'pending_review':
         where.isActive = true;
-        where.profile = { is: { isVerified: false, isPaused: false } };
+        where.profile = { is: { isPaused: false } };
         where.AND = [
           ...(Array.isArray(where.AND)
             ? where.AND
@@ -493,7 +586,7 @@ export class AdminProfilesService {
               ? [where.AND]
               : []),
           this.pendingReviewWhere(),
-          { NOT: this.rejectionWhere() },
+          this.withoutRejectionWhere(),
         ];
         return;
       case 'in_progress':
@@ -507,8 +600,8 @@ export class AdminProfilesService {
             : where.AND
               ? [where.AND]
               : []),
-          { NOT: this.rejectionWhere() },
-          { NOT: this.pendingReviewWhere() },
+          this.withoutRejectionWhere(),
+          this.withoutPendingReviewWhere(),
         ];
         return;
       default:
@@ -544,21 +637,28 @@ export class AdminProfilesService {
       countWith({
         isActive: true,
         profile: { is: { isVerified: false, isPaused: false } },
-        AND: [{ NOT: this.rejectionWhere() }, { NOT: this.pendingReviewWhere() }],
+        AND: [
+          this.withoutRejectionWhere(),
+          this.withoutPendingReviewWhere(),
+        ],
       }),
       countWith({
         isActive: true,
-        profile: { is: { isVerified: false, isPaused: false } },
-        AND: [this.pendingReviewWhere(), { NOT: this.rejectionWhere() }],
+        profile: { is: { isPaused: false } },
+        AND: [this.pendingReviewWhere(), this.withoutRejectionWhere()],
       }),
       countWith({
         isActive: true,
-        profile: { is: { isVerified: false, isPaused: false } },
+        profile: { is: { isPaused: false } },
         AND: [this.rejectionWhere()],
       }),
       countWith({
         isActive: true,
         profile: { is: { isVerified: true, isPaused: false } },
+        AND: [
+          this.withoutRejectionWhere(),
+          this.withoutPendingReviewWhere(),
+        ],
       }),
       countWith({
         isActive: true,
@@ -615,6 +715,29 @@ export class AdminProfilesService {
     return reasons;
   }
 
+  private collectPendingReviewReasons(
+    user: { phoneReviewStatus: MediaReviewStatus | null },
+    profile: MemberListProfile | null,
+  ): AdminPendingReviewReason[] {
+    if (!profile) return [];
+    const reasons: AdminPendingReviewReason[] = [];
+    if (profile.profileBiodataReviewStatus === MediaReviewStatus.pending) {
+      reasons.push('biodata');
+    }
+    if (profile.photos.some((p) => p.status === MediaReviewStatus.pending)) {
+      reasons.push('photo');
+    }
+    if (
+      profile.nidDocuments.some((d) => d.status === MediaReviewStatus.pending)
+    ) {
+      reasons.push('identity');
+    }
+    if (user.phoneReviewStatus === MediaReviewStatus.pending) {
+      reasons.push('contact_phone');
+    }
+    return reasons;
+  }
+
   private deriveMemberLifecycleStatus(
     user: {
       isActive: boolean;
@@ -625,18 +748,14 @@ export class AdminProfilesService {
     if (!user.isActive) return 'inactive';
     if (!profile) return 'no_profile';
     if (profile.isPaused) return 'paused';
+
+    const rejected = this.collectNeedsChangeReasons(user, profile);
+    if (rejected.length > 0) return 'needs_changes';
+
+    const pending = this.collectPendingReviewReasons(user, profile);
+    if (pending.length > 0) return 'pending_review';
+
     if (profile.isVerified) return 'verified';
-
-    const reasons = this.collectNeedsChangeReasons(user, profile);
-    if (reasons.length > 0) return 'needs_changes';
-
-    const pending =
-      user.phoneReviewStatus === MediaReviewStatus.pending ||
-      profile.profileBiodataReviewStatus === MediaReviewStatus.pending ||
-      profile.photos.some((p) => p.status === MediaReviewStatus.pending) ||
-      profile.nidDocuments.some((d) => d.status === MediaReviewStatus.pending);
-    if (pending) return 'pending_review';
-
     return 'in_progress';
   }
 
@@ -668,6 +787,12 @@ export class AdminProfilesService {
           { phoneReviewStatus },
           user.profile,
         );
+    const pendingReviewReasons = isStaff
+      ? []
+      : this.collectPendingReviewReasons(
+          { phoneReviewStatus },
+          user.profile,
+        );
     const memberStatus = isStaff
       ? null
       : this.deriveMemberLifecycleStatus(
@@ -696,6 +821,7 @@ export class AdminProfilesService {
       isPaused: user.profile?.isPaused ?? false,
       memberStatus,
       needsChangeReasons,
+      pendingReviewReasons,
       phoneReviewStatus: isStaff ? null : phoneReviewStatus,
       subscriptionPlan: user.subscription?.plan ?? 'free',
       isPaidMember: isPaidMember(user.subscription),

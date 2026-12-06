@@ -1995,6 +1995,13 @@
         "identity": "পরিচয়পত্র প্রত্যাখ্যাত",
         "contact_phone": "যোগাযোগের ফোন প্রত্যাখ্যাত"
       },
+      "pendingReviewTitle": "VO পর্যালোচনার অপেক্ষায়",
+      "pendingReviewReasons": {
+        "biodata": "বায়োডাটা অপেক্ষমাণ",
+        "photo": "ছবি অপেক্ষমাণ",
+        "identity": "পরিচয়পত্র অপেক্ষমাণ",
+        "contact_phone": "যোগাযোগের ফোন অপেক্ষমাণ"
+      },
       "phoneReviewLabel": "যোগাযোগের ফোন পর্যালোচনা",
       "phoneReviewStatus": {
         "pending": "অপেক্ষমাণ",

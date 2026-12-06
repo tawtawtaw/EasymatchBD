@@ -38,6 +38,24 @@ export function needsChangeReasonsFromSubmission(detail: {
   return reasons;
 }
 
+export function pendingReviewReasonsFromSubmission(detail: {
+  phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
+  profileBiodataReviewStatus?: "pending" | "approved" | "rejected" | null;
+  photos?: { status: "pending" | "approved" | "rejected" }[];
+  nidDocuments?: { status: "pending" | "approved" | "rejected" }[];
+}): AdminNeedsChangeReason[] {
+  const reasons: AdminNeedsChangeReason[] = [];
+  if (detail.profileBiodataReviewStatus === "pending") reasons.push("biodata");
+  if (detail.photos?.some((photo) => photo.status === "pending")) {
+    reasons.push("photo");
+  }
+  if (detail.nidDocuments?.some((doc) => doc.status === "pending")) {
+    reasons.push("identity");
+  }
+  if (detail.phoneReviewStatus === "pending") reasons.push("contact_phone");
+  return reasons;
+}
+
 export type AdminProfilesSummary = {
   noProfile: number;
   inProgress: number;
@@ -65,6 +83,7 @@ export type AdminProfileListItem = {
   isPaused?: boolean;
   memberStatus: AdminMemberLifecycleStatus | null;
   needsChangeReasons?: AdminNeedsChangeReason[];
+  pendingReviewReasons?: AdminNeedsChangeReason[];
   phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
   subscriptionPlan: string | null;
   isPaidMember: boolean;

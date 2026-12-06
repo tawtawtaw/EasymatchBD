@@ -2016,6 +2016,13 @@
         "identity": "ID document rejected",
         "contact_phone": "Contact phone rejected"
       },
+      "pendingReviewTitle": "Waiting for VO review",
+      "pendingReviewReasons": {
+        "biodata": "Biodata pending",
+        "photo": "Photo pending",
+        "identity": "ID document pending",
+        "contact_phone": "Contact phone pending"
+      },
       "phoneReviewLabel": "Contact phone review",
       "phoneReviewStatus": {
         "pending": "Pending",

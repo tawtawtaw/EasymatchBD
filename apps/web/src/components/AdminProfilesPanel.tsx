@@ -13,6 +13,7 @@ import {
   getAdminStaffProfile,
   listAdminProfiles,
   needsChangeReasonsFromSubmission,
+  pendingReviewReasonsFromSubmission,
   type AdminMemberLifecycleStatus,
   type AdminNeedsChangeReason,
   type AdminProfileKind,
@@ -290,15 +291,19 @@ export function AdminProfilesPanel({
         if (item.kind === "member" && item.profileId) {
           const detail = await getAdminMemberProfile(token, item.profileId);
           setMemberDetail(detail);
-          const reasons = needsChangeReasonsFromSubmission(detail);
+          const rejected = needsChangeReasonsFromSubmission(detail);
+          const pending = pendingReviewReasonsFromSubmission(detail);
           setSelected({
             ...item,
-            needsChangeReasons: reasons,
+            needsChangeReasons: rejected,
+            pendingReviewReasons: pending,
             phoneReviewStatus: detail.phoneReviewStatus ?? null,
             memberStatus:
-              reasons.length > 0
+              rejected.length > 0
                 ? "needs_changes"
-                : item.memberStatus,
+                : pending.length > 0
+                  ? "pending_review"
+                  : item.memberStatus,
           });
         } else if (item.kind === "staff") {
           setStaffDetail(await getAdminStaffProfile(token, item.userId));
@@ -327,7 +332,8 @@ export function AdminProfilesPanel({
     void getAdminMemberProfile(token, profileId)
       .then((detail) => {
         if (cancelled) return;
-        const reasons = needsChangeReasonsFromSubmission(detail);
+        const rejected = needsChangeReasonsFromSubmission(detail);
+        const pending = pendingReviewReasonsFromSubmission(detail);
         const listItem: AdminProfileListItem = {
           userId: detail.userId,
           kind: "member",
@@ -341,8 +347,16 @@ export function AdminProfilesPanel({
           designation: null,
           officeDistrict: null,
           isVerified: detail.isVerified,
-          memberStatus: reasons.length > 0 ? "needs_changes" : null,
-          needsChangeReasons: reasons,
+          memberStatus:
+            rejected.length > 0
+              ? "needs_changes"
+              : pending.length > 0
+                ? "pending_review"
+                : detail.isVerified
+                  ? "verified"
+                  : "in_progress",
+          needsChangeReasons: rejected,
+          pendingReviewReasons: pending,
           phoneReviewStatus: detail.phoneReviewStatus ?? null,
           subscriptionPlan: null,
           isPaidMember: false,
@@ -777,6 +791,21 @@ export function AdminProfilesPanel({
                         .join(" · ")}
                     </p>
                   ) : null}
+                  {item.kind === "member" &&
+                  item.pendingReviewReasons &&
+                  item.pendingReviewReasons.length > 0 &&
+                  !(item.needsChangeReasons && item.needsChangeReasons.length > 0) ? (
+                    <p className="mt-1 text-xs font-medium text-amber-900">
+                      {t("pendingReviewTitle")}:{" "}
+                      {item.pendingReviewReasons
+                        .map((reason) =>
+                          t(
+                            `pendingReviewReasons.${reason}` as "pendingReviewReasons.biodata",
+                          ),
+                        )
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                   {item.kind === "staff" && item.designation ? (
                     <p className="text-xs text-zinc-500">{item.designation}</p>
                   ) : null}
@@ -839,6 +868,22 @@ export function AdminProfilesPanel({
                       <li key={reason}>
                         {t(
                           `needsChangeReasons.${reason}` as "needsChangeReasons.biodata",
+                        )}
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </div>
+            ) : selected.pendingReviewReasons &&
+              selected.pendingReviewReasons.length > 0 ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                <p className="font-semibold">{t("pendingReviewTitle")}</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {selected.pendingReviewReasons.map(
+                    (reason: AdminNeedsChangeReason) => (
+                      <li key={reason}>
+                        {t(
+                          `pendingReviewReasons.${reason}` as "pendingReviewReasons.biodata",
                         )}
                       </li>
                     ),
