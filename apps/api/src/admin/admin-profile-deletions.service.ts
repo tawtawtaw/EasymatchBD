@@ -14,7 +14,7 @@ import {
   ProfileDeletionTargetKind,
   UserRole as PrismaUserRole,
 } from '@prisma/client';
-import { isStaffRole, STAFF_ROLES } from '@easymatch/shared';
+import { isStaffRole, PrivacyLevel, STAFF_ROLES } from '@easymatch/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { StaffNotificationService } from '../staff/staff-notification.service';
@@ -36,6 +36,7 @@ export class AdminProfileDeletionsService implements OnModuleInit {
 
   async onModuleInit() {
     await this.releaseInactiveMemberIdentities();
+    await this.endOpenRelationshipsForInactiveMembers();
   }
 
   async createRequest(
@@ -273,12 +274,16 @@ export class AdminProfileDeletionsService implements OnModuleInit {
       throw new BadRequestException('Staff accounts cannot be deactivated');
     }
 
+    const now = new Date();
+
+    await this.endOpenRelationshipsForUser(tx, targetUserId, now);
+
     await tx.interest.updateMany({
       where: {
         status: InterestStatus.pending,
         OR: [{ senderId: targetUserId }, { receiverId: targetUserId }],
       },
-      data: { status: InterestStatus.declined, respondedAt: new Date() },
+      data: { status: InterestStatus.declined, respondedAt: now },
     });
 
     if (user.profile?.id) {
@@ -296,6 +301,108 @@ export class AdminProfileDeletionsService implements OnModuleInit {
     });
 
     this.authUserCache.invalidate(targetUserId);
+  }
+
+  /**
+   * Close live connections (and related interests/calls) when a member is
+   * deactivated so Admin/VO Interests no longer treats them as active pairs.
+   */
+  private async endOpenRelationshipsForUser(
+    tx: Prisma.TransactionClient,
+    targetUserId: string,
+    now = new Date(),
+  ) {
+    const openConnections = await tx.connection.findMany({
+      where: {
+        endedAt: null,
+        OR: [{ userLowId: targetUserId }, { userHighId: targetUserId }],
+      },
+      select: { id: true, userLowId: true, userHighId: true },
+    });
+
+    for (const connection of openConnections) {
+      await tx.connection.update({
+        where: { id: connection.id },
+        data: {
+          endedAt: now,
+          endedById: targetUserId,
+          privacyLevel: PrivacyLevel.PUBLIC,
+          pendingUpgradeLevel: null,
+          pendingUpgradeById: null,
+        },
+      });
+
+      await tx.interest.updateMany({
+        where: {
+          OR: [
+            {
+              senderId: connection.userLowId,
+              receiverId: connection.userHighId,
+            },
+            {
+              senderId: connection.userHighId,
+              receiverId: connection.userLowId,
+            },
+          ],
+          status: { in: [InterestStatus.pending, InterestStatus.accepted] },
+        },
+        data: { status: InterestStatus.ended, respondedAt: now },
+      });
+
+      await tx.videoCall.updateMany({
+        where: {
+          connectionId: connection.id,
+          status: { in: ['ringing', 'scheduled'] },
+        },
+        data: { status: 'cancelled', endedAt: now },
+      });
+      await tx.videoCall.updateMany({
+        where: {
+          connectionId: connection.id,
+          status: 'active',
+        },
+        data: { status: 'completed', endedAt: now },
+      });
+      await tx.videoCallGuest.updateMany({
+        where: {
+          status: { in: ['pending_approval', 'approved', 'joined'] },
+          videoCall: { connectionId: connection.id },
+        },
+        data: { status: 'expired' },
+      });
+    }
+  }
+
+  /** One-shot repair for accounts already inactive with open connections. */
+  private async endOpenRelationshipsForInactiveMembers() {
+    const inactiveWithOpenLinks = await this.prisma.user.findMany({
+      where: {
+        isActive: false,
+        role: { notIn: STAFF_ROLE_VALUES },
+        OR: [
+          { connectionsAsLow: { some: { endedAt: null } } },
+          { connectionsAsHigh: { some: { endedAt: null } } },
+        ],
+      },
+      select: { id: true },
+      take: 500,
+    });
+
+    if (inactiveWithOpenLinks.length === 0) {
+      return;
+    }
+
+    let closed = 0;
+    for (const user of inactiveWithOpenLinks) {
+      await this.prisma.$transaction(async (tx) => {
+        await this.endOpenRelationshipsForUser(tx, user.id);
+      });
+      closed += 1;
+    }
+
+    this.logger.log(
+      `Ended open connections for ${closed} inactive member account(s)`,
+    );
   }
 
   private async releaseInactiveMemberIdentities() {

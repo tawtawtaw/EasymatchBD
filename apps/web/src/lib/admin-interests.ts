@@ -33,6 +33,7 @@ export type AdminMemberSummary = {
   currentDistrict: string | null;
   phone: string | null;
   isVerified: boolean;
+  isActive: boolean;
 };
 
 export type AdminConnectionSummary = {
@@ -59,6 +60,7 @@ export type AdminInterestSummary = {
 export type AdminRelationshipRow = {
   memberA: AdminMemberSummary;
   memberB: AdminMemberSummary;
+  hasInactiveMember: boolean;
   interestAtoB: AdminInterestLeg | null;
   interestBtoA: AdminInterestLeg | null;
   connection: AdminConnectionSummary | null;
@@ -80,6 +82,7 @@ export async function listAdminInterests(
     limit?: number;
     q?: string;
     filter?: AdminInterestFilter;
+    includeInactive?: boolean;
   } = {},
 ) {
   const search = new URLSearchParams();
@@ -88,6 +91,9 @@ export async function listAdminInterests(
   if (params.q?.trim()) search.set("q", params.q.trim());
   if (params.filter && params.filter !== "all") {
     search.set("filter", params.filter);
+  }
+  if (params.includeInactive) {
+    search.set("includeInactive", "1");
   }
 
   const query = search.toString();
@@ -102,5 +108,6 @@ export async function listAdminInterests(
     page: number;
     limit: number;
     summary: AdminInterestSummary;
+    includeInactive: boolean;
   }>(res);
 }

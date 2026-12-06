@@ -17,6 +17,8 @@ import { useMemberDropdowns } from "@/hooks/use-member-dropdowns";
 import type { DropdownMap } from "@/lib/api";
 
 function canComparePair(row: AdminRelationshipRow): boolean {
+  if (row.hasInactiveMember) return false;
+  if (!row.memberA.isActive || !row.memberB.isActive) return false;
   if (!row.memberA.profileId || !row.memberB.profileId) return false;
   if (row.connection?.endedAt) return false;
   const activeConnection = row.connection != null;
@@ -60,6 +62,8 @@ function MemberCell({
   unnamed,
   viewProfileLabel,
   loginPhoneLabel,
+  inactiveBadge,
+  inactiveProfileNote,
 }: {
   member: AdminMemberSummary;
   dropdowns: DropdownMap;
@@ -67,16 +71,26 @@ function MemberCell({
   unnamed: string;
   viewProfileLabel: string;
   loginPhoneLabel: string;
+  inactiveBadge: string;
+  inactiveProfileNote: string;
 }) {
   const name = display(member.fullName) || unnamed;
   const districtLabel = resolveMemberDistrict(member.currentDistrict, dropdowns);
+  const inactive = member.isActive === false;
 
   return (
     <div>
       <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
         {label}
       </p>
-      <p className="font-semibold text-zinc-900">{name}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold text-zinc-900">{name}</p>
+        {inactive ? (
+          <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-white">
+            {inactiveBadge}
+          </span>
+        ) : null}
+      </div>
       {member.profileCode ? (
         <p className="text-xs text-zinc-600">ID: {member.profileCode}</p>
       ) : null}
@@ -86,7 +100,11 @@ function MemberCell({
       {districtLabel ? (
         <p className="text-xs text-zinc-500">{districtLabel}</p>
       ) : null}
-      {member.profileId ? (
+      {inactive ? (
+        <p className="mt-1 text-xs font-medium text-zinc-600">
+          {inactiveProfileNote}
+        </p>
+      ) : member.profileId ? (
         <Link
           href={`/admin?tab=profiles&profileId=${encodeURIComponent(member.profileId)}`}
           className="mt-1 inline-block text-xs font-medium text-rose-800 hover:underline"
@@ -149,6 +167,7 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AdminInterestFilter>("all");
+  const [includeInactive, setIncludeInactive] = useState(false);
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [comparePair, setComparePair] = useState<{
@@ -169,6 +188,7 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
         limit: 25,
         q: appliedSearch || undefined,
         filter,
+        includeInactive,
       });
       setItems(data.items);
       setTotal(data.total);
@@ -178,7 +198,7 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, filter, onError, page]);
+  }, [appliedSearch, filter, includeInactive, onError, page]);
 
   useEffect(() => {
     void loadList();
@@ -342,6 +362,19 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
         </button>
       </form>
 
+      <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-zinc-700">
+        <input
+          type="checkbox"
+          checked={includeInactive}
+          onChange={(e) => {
+            setIncludeInactive(e.target.checked);
+            setPage(1);
+          }}
+          className="h-4 w-4 rounded border-zinc-300 text-rose-700 focus:ring-rose-600"
+        />
+        <span>{t("includeInactive")}</span>
+      </label>
+
       {loading ? (
         <p className="mt-6 text-sm text-zinc-600">{tc("loading")}</p>
       ) : items.length === 0 ? (
@@ -360,6 +393,11 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
                     label: tp(String(row.relationshipLevel)),
                   })}
                 </span>
+                {row.hasInactiveMember ? (
+                  <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-white">
+                    {t("inactivePairBadge")}
+                  </span>
+                ) : null}
                 {row.connection?.endedAt ? (
                   <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-800">
                     {t("connectionEndedBadge")}
@@ -378,6 +416,8 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
                   unnamed={t("unnamed")}
                   viewProfileLabel={t("viewProfile")}
                   loginPhoneLabel={t("loginPhoneLabel")}
+                  inactiveBadge={t("inactiveBadge")}
+                  inactiveProfileNote={t("inactiveProfileNote")}
                 />
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
@@ -397,6 +437,8 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
                   unnamed={t("unnamed")}
                   viewProfileLabel={t("viewProfile")}
                   loginPhoneLabel={t("loginPhoneLabel")}
+                  inactiveBadge={t("inactiveBadge")}
+                  inactiveProfileNote={t("inactiveProfileNote")}
                 />
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">

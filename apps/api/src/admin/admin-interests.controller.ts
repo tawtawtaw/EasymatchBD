@@ -20,6 +20,7 @@ export class AdminInterestsController {
     @Query('limit') limit?: string,
     @Query('q') q?: string,
     @Query('filter') filter?: AdminInterestFilter,
+    @Query('includeInactive') includeInactive?: string,
   ) {
     const validFilters: AdminInterestFilter[] = [
       'all',
@@ -33,6 +34,9 @@ export class AdminInterestsController {
       'level3',
       'pending_upgrade',
     ];
+    const includeInactiveNormalized = (includeInactive ?? '')
+      .trim()
+      .toLowerCase();
     return this.adminInterests.listRelationships({
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
@@ -40,6 +44,10 @@ export class AdminInterestsController {
       filter: validFilters.includes(filter as AdminInterestFilter)
         ? (filter as AdminInterestFilter)
         : 'all',
+      includeInactive:
+        includeInactiveNormalized === '1' ||
+        includeInactiveNormalized === 'true' ||
+        includeInactiveNormalized === 'yes',
     });
   }
 }

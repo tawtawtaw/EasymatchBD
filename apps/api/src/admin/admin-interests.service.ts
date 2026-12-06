@@ -24,11 +24,14 @@ export type AdminInterestsQuery = {
   limit?: number;
   q?: string;
   filter?: AdminInterestFilter;
+  /** When false (default), pairs with any inactive member are hidden. */
+  includeInactive?: boolean;
 };
 
 const userWithProfileSelect = {
   id: true,
   phone: true,
+  isActive: true,
   profile: {
     select: {
       id: true,
@@ -54,11 +57,16 @@ export class AdminInterestsService {
     const limit = Math.min(100, Math.max(1, query.limit ?? 25));
     const filter = query.filter ?? 'all';
     const search = query.q?.trim().toLowerCase();
+    const includeInactive = query.includeInactive === true;
 
     const pairKeys = await this.collectPairKeys();
     const hydrated = await this.hydratePairs([...pairKeys]);
 
-    let rows = hydrated;
+    const activeOnly = includeInactive
+      ? hydrated
+      : hydrated.filter((row) => !row.hasInactiveMember);
+
+    let rows = activeOnly;
 
     if (filter !== 'all') {
       rows = rows.filter((row) => this.matchesFilter(row, filter));
@@ -82,9 +90,9 @@ export class AdminInterestsService {
         this.activeConnection(row)?.privacyLevel ?? PrivacyLevel.PUBLIC,
     }));
 
-    const summary = this.buildSummary(hydrated);
+    const summary = this.buildSummary(activeOnly);
 
-    return { items, total, page, limit, summary };
+    return { items, total, page, limit, summary, includeInactive };
   }
 
   private activeConnection(
@@ -258,7 +266,7 @@ export class AdminInterestsService {
       connections.map((c) => [`${c.userLowId}:${c.userHighId}`, c]),
     );
 
-    return pairs.map(({ userLowId, userHighId }) => {
+    return pairs.flatMap(({ userLowId, userHighId }) => {
       const key = `${userLowId}:${userHighId}`;
       const pairInterests = interestByPair.get(key) ?? [];
       const connection = connectionByPair.get(key) ?? null;
@@ -272,6 +280,10 @@ export class AdminInterestsService {
         connection?.userHigh ??
         pairInterests.find((i) => i.senderId === userHighId)?.sender ??
         pairInterests.find((i) => i.receiverId === userHighId)?.receiver;
+
+      if (!lowUser || !highUser) {
+        return [];
+      }
 
       const interestAtoB =
         pairInterests.find(
@@ -297,26 +309,33 @@ export class AdminInterestsService {
             ).toISOString()
           : new Date().toISOString();
 
-      return {
-        memberA: this.toMember(lowUser!),
-        memberB: this.toMember(highUser!),
-        interestAtoB: interestAtoB ? this.toInterestLeg(interestAtoB) : null,
-        interestBtoA: interestBtoA ? this.toInterestLeg(interestBtoA) : null,
-        connection: connection
-          ? {
-              id: connection.id,
-              privacyLevel: connection.privacyLevel,
-              pendingUpgradeLevel: connection.pendingUpgradeLevel,
-              pendingUpgradeByUserId: connection.pendingUpgradeById,
-              pendingUpgradeByName: connection.pendingUpgradeById
-                ? (upgradeByName.get(connection.pendingUpgradeById) ?? null)
-                : null,
-              endedAt: connection.endedAt?.toISOString() ?? null,
-              updatedAt: connection.updatedAt.toISOString(),
-            }
-          : null,
-        lastActivityAt,
-      };
+      const memberA = this.toMember(lowUser);
+      const memberB = this.toMember(highUser);
+      const hasInactiveMember = !memberA.isActive || !memberB.isActive;
+
+      return [
+        {
+          memberA,
+          memberB,
+          hasInactiveMember,
+          interestAtoB: interestAtoB ? this.toInterestLeg(interestAtoB) : null,
+          interestBtoA: interestBtoA ? this.toInterestLeg(interestBtoA) : null,
+          connection: connection
+            ? {
+                id: connection.id,
+                privacyLevel: connection.privacyLevel,
+                pendingUpgradeLevel: connection.pendingUpgradeLevel,
+                pendingUpgradeByUserId: connection.pendingUpgradeById,
+                pendingUpgradeByName: connection.pendingUpgradeById
+                  ? (upgradeByName.get(connection.pendingUpgradeById) ?? null)
+                  : null,
+                endedAt: connection.endedAt?.toISOString() ?? null,
+                updatedAt: connection.updatedAt.toISOString(),
+              }
+            : null,
+          lastActivityAt,
+        },
+      ];
     });
   }
 
@@ -330,6 +349,7 @@ export class AdminInterestsService {
       currentDistrict: user.profile?.currentDistrict ?? null,
       phone: user.phone,
       isVerified: user.profile?.isVerified ?? false,
+      isActive: user.isActive,
     };
   }
 
