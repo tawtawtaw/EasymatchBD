@@ -74,7 +74,36 @@ const biodataExportInclude = {
   nidDocuments: true,
 } satisfies Prisma.ProfileInclude;
 
-const completionInclude = {
+/**
+ * Explicit select so missing abroad columns (identityDocumentKind /
+ * phoneReviewStatus) do not 500 OTP login via Prisma `include` scalar dumps.
+ */
+const completionSelect = {
+  fullName: true,
+  profileCode: true,
+  isVerified: true,
+  creationMode: true,
+  gender: true,
+  dateOfBirth: true,
+  maritalStatus: true,
+  religion: true,
+  currentCountry: true,
+  currentDivision: true,
+  currentDistrict: true,
+  currentCityTown: true,
+  currentAddressLine: true,
+  permanentSameAsCurrent: true,
+  permanentCountry: true,
+  permanentDivision: true,
+  permanentDistrict: true,
+  permanentCityTown: true,
+  permanentAddressLine: true,
+  introduction: true,
+  educationMedium: true,
+  highestDegree: true,
+  occupation: true,
+  prayerPractice: true,
+  smokingHabit: true,
   familyInfo: { select: { fatherProfession: true, motherProfession: true } },
   partnerPreference: { select: { ageMin: true } },
   photos: { select: { id: true, type: true } },
@@ -84,20 +113,21 @@ const completionInclude = {
       emailVerifiedAt: true,
       phone: true,
       phoneVerifiedAt: true,
-      phoneReviewStatus: true,
     },
   },
-} satisfies Prisma.ProfileInclude;
+} satisfies Prisma.ProfileSelect;
 
 /** Completion may be computed from fuller profile payloads that omit `user`. */
 type CompletionProfileInput = Omit<CompletionProfile, 'user'> & {
-  user?: CompletionProfile['user'] | null;
+  user?: (CompletionProfile['user'] & {
+    phoneReviewStatus?: MediaReviewStatus | null;
+  }) | null;
+  identityDocumentKind?: IdentityDocumentKind | null;
 };
 
 type CompletionProfile = Prisma.ProfileGetPayload<{
-  include: typeof completionInclude;
+  select: typeof completionSelect;
 }>;
-
 @Injectable()
 export class ProfilesService {
   constructor(
@@ -1118,14 +1148,14 @@ export class ProfilesService {
   private async ensureProfileForCompletion(userId: string) {
     let profile = await this.prisma.profile.findUnique({
       where: { userId },
-      include: completionInclude,
+      select: completionSelect,
     });
 
     if (!profile) {
       const profileCode = await generateUniqueProfileCode(this.prisma);
       profile = await this.prisma.profile.create({
         data: { userId, profileCode },
-        include: completionInclude,
+        select: completionSelect,
       });
     }
 

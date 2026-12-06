@@ -83,14 +83,25 @@ const memberProfileRedirectSelect = {
   pausedAt: true,
   profileBiodataReviewStatus: true,
   creationMode: true,
-  identityDocumentKind: true,
+  // Omit identityDocumentKind: column may be absent until schema ensure/migrate.
   nidVerifiedAt: true,
   creatorNidVerifiedAt: true,
   photos: { select: { type: true, status: true } },
   nidDocuments: { select: { side: true, status: true, subject: true } },
 } as const;
 
-const verifyOtpUserInclude = {
+/** Explicit select — Prisma `include` returns every User scalar (incl. phoneReviewStatus). */
+const verifyOtpUserSelect = {
+  id: true,
+  phone: true,
+  email: true,
+  role: true,
+  isActive: true,
+  phoneVerifiedAt: true,
+  emailVerifiedAt: true,
+  termsAcceptedAt: true,
+  termsVersion: true,
+  termsDeclinedAt: true,
   subscription: { select: { plan: true, isActive: true, endsAt: true } },
   profile: { select: memberProfileRedirectSelect },
 } as const;
@@ -301,7 +312,7 @@ export class AuthService {
         ...(assignedRole ? { role: assignedRole } : {}),
         ...(purpose === 'staff' && staffAllowlisted ? { isActive: true } : {}),
       },
-      include: verifyOtpUserInclude,
+      select: verifyOtpUserSelect,
     });
 
     if (!user.isActive) {
@@ -479,7 +490,7 @@ export class AuthService {
         ...(assignedRole ? { role: assignedRole } : {}),
         ...(purpose === 'staff' && staffAllowlisted ? { isActive: true } : {}),
       },
-      include: verifyOtpUserInclude,
+      select: verifyOtpUserSelect,
     });
 
     if (!user.isActive) {
@@ -550,13 +561,17 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired device session');
     }
 
-    const subscriptionInclude = {
-      subscription: { select: { plan: true, isActive: true, endsAt: true } },
-    } as const;
-
     const user = await this.prisma.user.findUnique({
       where: { id: stored.userId },
-      include: subscriptionInclude,
+      select: {
+        id: true,
+        phone: true,
+        email: true,
+        role: true,
+        isActive: true,
+        phoneVerifiedAt: true,
+        subscription: { select: { plan: true, isActive: true, endsAt: true } },
+      },
     });
 
     if (!user || user.phone !== phone) {
@@ -628,7 +643,13 @@ export class AuthService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: stored.userId },
-      include: {
+      select: {
+        id: true,
+        phone: true,
+        email: true,
+        role: true,
+        isActive: true,
+        phoneVerifiedAt: true,
         subscription: { select: { plan: true, isActive: true, endsAt: true } },
       },
     });
@@ -973,7 +994,6 @@ export class AuthService {
         email: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
-        phoneReviewStatus: true,
         termsAcceptedAt: true,
         termsVersion: true,
         subscription: { select: { plan: true, isActive: true, endsAt: true } },
@@ -1005,7 +1025,6 @@ export class AuthService {
     const abroadUser = {
       emailVerifiedAt: user.emailVerifiedAt,
       phoneVerifiedAt: user.phoneVerifiedAt,
-      phoneReviewStatus: user.phoneReviewStatus,
       phone: user.phone,
     };
     const redirectPath = staff
@@ -1162,7 +1181,7 @@ export class AuthService {
     const abroadUser = {
       emailVerifiedAt: user.emailVerifiedAt,
       phoneVerifiedAt: user.phoneVerifiedAt,
-      phoneReviewStatus: user.phoneReviewStatus,
+      phoneReviewStatus: user.phoneReviewStatus ?? null,
       phone: user.phone,
     };
     return this.computeMemberRedirectPath({
@@ -1194,7 +1213,6 @@ export class AuthService {
           termsDeclinedAt: true,
           emailVerifiedAt: true,
           phoneVerifiedAt: true,
-          phoneReviewStatus: true,
           phone: true,
         },
       }),
@@ -1222,10 +1240,8 @@ export class AuthService {
     const abroadUser = {
       emailVerifiedAt: user.emailVerifiedAt,
       phoneVerifiedAt: user.phoneVerifiedAt,
-      phoneReviewStatus: user.phoneReviewStatus,
       phone: user.phone,
-    };
-    return this.computeMemberRedirectPath({
+    };    return this.computeMemberRedirectPath({
       termsAccepted: termsState.termsAccepted,
       completionPercent: completion.completionPercent,
       completionMissing: completion.completionMissing,
