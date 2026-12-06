@@ -4,6 +4,26 @@ import type { VerificationSubmission } from "@/lib/verification";
 
 export type AdminProfileKind = "member" | "staff";
 
+export type AdminMemberLifecycleStatus =
+  | "inactive"
+  | "no_profile"
+  | "in_progress"
+  | "pending_review"
+  | "needs_changes"
+  | "verified"
+  | "paused";
+
+export type AdminProfilesSummary = {
+  noProfile: number;
+  inProgress: number;
+  pendingReview: number;
+  needsChanges: number;
+  verified: number;
+  paused: number;
+  inactive: number;
+  staff: number;
+};
+
 export type AdminProfileListItem = {
   userId: string;
   kind: AdminProfileKind;
@@ -17,6 +37,8 @@ export type AdminProfileListItem = {
   designation: string | null;
   officeDistrict: string | null;
   isVerified: boolean | null;
+  isPaused?: boolean;
+  memberStatus: AdminMemberLifecycleStatus | null;
   subscriptionPlan: string | null;
   isPaidMember: boolean;
   updatedAt: string;
@@ -61,6 +83,7 @@ export async function listAdminProfiles(
     kind?: AdminProfileKind | "all";
     role?: string;
     includeInactive?: boolean;
+    status?: AdminMemberLifecycleStatus | "all";
   } = {},
 ) {
   const search = new URLSearchParams();
@@ -70,6 +93,9 @@ export async function listAdminProfiles(
   if (params.kind && params.kind !== "all") search.set("kind", params.kind);
   if (params.role) search.set("role", params.role);
   if (params.includeInactive) search.set("includeInactive", "true");
+  if (params.status && params.status !== "all") {
+    search.set("status", params.status);
+  }
 
   const query = search.toString();
   const res = await apiFetch(
@@ -82,6 +108,7 @@ export async function listAdminProfiles(
     total: number;
     page: number;
     limit: number;
+    summary: AdminProfilesSummary;
   }>(res);
 }
 

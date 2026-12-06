@@ -41,6 +41,16 @@ const STAFF_ROLES: PrismaUserRole[] = [
 
 export type AdminProfileKind = 'member' | 'staff';
 
+/** Primary row status for Admin/VO Profiles directory. */
+export type AdminMemberLifecycleStatus =
+  | 'inactive'
+  | 'no_profile'
+  | 'in_progress'
+  | 'pending_review'
+  | 'needs_changes'
+  | 'verified'
+  | 'paused';
+
 export type AdminProfilesQuery = {
   page?: number;
   limit?: number;
@@ -48,7 +58,24 @@ export type AdminProfilesQuery = {
   kind?: AdminProfileKind | 'all';
   role?: string;
   includeInactive?: boolean;
+  status?: AdminMemberLifecycleStatus | 'all';
 };
+
+const MEMBER_LIST_PROFILE_SELECT = {
+  id: true,
+  profileCode: true,
+  fullName: true,
+  isVerified: true,
+  isPaused: true,
+  profileBiodataReviewStatus: true,
+  updatedAt: true,
+  photos: { select: { status: true } },
+  nidDocuments: { select: { status: true } },
+} satisfies Prisma.ProfileSelect;
+
+type MemberListProfile = Prisma.ProfileGetPayload<{
+  select: typeof MEMBER_LIST_PROFILE_SELECT;
+}>;
 
 @Injectable()
 export class AdminProfilesService {
@@ -216,27 +243,31 @@ export class AdminProfilesService {
     const limit = Math.min(100, Math.max(1, query.limit ?? 25));
     const skip = (page - 1) * limit;
     const kind = query.kind ?? 'all';
+    const status = query.status ?? 'all';
+    const includeInactive =
+      query.includeInactive === true || status === 'inactive';
 
     const where = this.buildUserWhere(
       query.q,
       kind,
       query.role,
-      query.includeInactive,
+      includeInactive,
+      status,
     );
 
-    const [users, total] = await Promise.all([
+    const summaryWhere = this.buildUserWhere(
+      query.q,
+      kind,
+      query.role,
+      includeInactive,
+      'all',
+    );
+
+    const [users, total, summary] = await Promise.all([
       this.prisma.user.findMany({
         where,
         include: {
-          profile: {
-            select: {
-              id: true,
-              profileCode: true,
-              fullName: true,
-              isVerified: true,
-              updatedAt: true,
-            },
-          },
+          profile: { select: MEMBER_LIST_PROFILE_SELECT },
           staffProfile: {
             select: {
               id: true,
@@ -256,6 +287,7 @@ export class AdminProfilesService {
         take: limit,
       }),
       this.prisma.user.count({ where }),
+      this.buildLifecycleSummary(summaryWhere, includeInactive),
     ]);
 
     return {
@@ -263,6 +295,7 @@ export class AdminProfilesService {
       total,
       page,
       limit,
+      summary,
     };
   }
 
@@ -309,6 +342,7 @@ export class AdminProfilesService {
     kind: AdminProfileKind | 'all',
     role: string | undefined,
     includeInactive = false,
+    status: AdminMemberLifecycleStatus | 'all' = 'all',
   ): Prisma.UserWhereInput {
     const where: Prisma.UserWhereInput = {};
 
@@ -316,7 +350,12 @@ export class AdminProfilesService {
       where.isActive = true;
     }
 
-    if (kind === 'member') {
+    // Lifecycle status filters apply to members only.
+    const statusNeedsMembers =
+      status !== 'all' && status !== 'inactive';
+    if (statusNeedsMembers) {
+      where.role = { in: MEMBER_ROLES };
+    } else if (kind === 'member') {
       where.role = { in: MEMBER_ROLES };
     } else if (kind === 'staff') {
       where.role = { in: STAFF_ROLES };
@@ -325,6 +364,8 @@ export class AdminProfilesService {
     if (role && Object.values(UserRole).includes(role as UserRole)) {
       where.role = role as PrismaUserRole;
     }
+
+    this.applyLifecycleStatusFilter(where, status);
 
     const term = q?.trim();
     if (term) {
@@ -360,18 +401,224 @@ export class AdminProfilesService {
     return where;
   }
 
+  private rejectionWhere(): Prisma.UserWhereInput {
+    return {
+      OR: [
+        { phoneReviewStatus: MediaReviewStatus.rejected },
+        {
+          profile: {
+            OR: [
+              { profileBiodataReviewStatus: MediaReviewStatus.rejected },
+              { photos: { some: { status: MediaReviewStatus.rejected } } },
+              {
+                nidDocuments: {
+                  some: { status: MediaReviewStatus.rejected },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+  }
+
+  private pendingReviewWhere(): Prisma.UserWhereInput {
+    return {
+      OR: [
+        { phoneReviewStatus: MediaReviewStatus.pending },
+        {
+          profile: {
+            OR: [
+              { profileBiodataReviewStatus: MediaReviewStatus.pending },
+              { photos: { some: { status: MediaReviewStatus.pending } } },
+              {
+                nidDocuments: {
+                  some: { status: MediaReviewStatus.pending },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+  }
+
+  private applyLifecycleStatusFilter(
+    where: Prisma.UserWhereInput,
+    status: AdminMemberLifecycleStatus | 'all',
+  ) {
+    if (status === 'all') return;
+
+    switch (status) {
+      case 'inactive':
+        where.isActive = false;
+        return;
+      case 'no_profile':
+        where.isActive = true;
+        where.profile = { is: null };
+        return;
+      case 'paused':
+        where.isActive = true;
+        where.profile = { is: { isPaused: true } };
+        return;
+      case 'verified':
+        where.isActive = true;
+        where.profile = { is: { isVerified: true, isPaused: false } };
+        return;
+      case 'needs_changes':
+        where.isActive = true;
+        where.profile = { is: { isVerified: false, isPaused: false } };
+        where.AND = [
+          ...(Array.isArray(where.AND)
+            ? where.AND
+            : where.AND
+              ? [where.AND]
+              : []),
+          this.rejectionWhere(),
+        ];
+        return;
+      case 'pending_review':
+        where.isActive = true;
+        where.profile = { is: { isVerified: false, isPaused: false } };
+        where.AND = [
+          ...(Array.isArray(where.AND)
+            ? where.AND
+            : where.AND
+              ? [where.AND]
+              : []),
+          this.pendingReviewWhere(),
+          { NOT: this.rejectionWhere() },
+        ];
+        return;
+      case 'in_progress':
+        where.isActive = true;
+        where.profile = {
+          is: { isVerified: false, isPaused: false },
+        };
+        where.AND = [
+          ...(Array.isArray(where.AND)
+            ? where.AND
+            : where.AND
+              ? [where.AND]
+              : []),
+          { NOT: this.rejectionWhere() },
+          { NOT: this.pendingReviewWhere() },
+        ];
+        return;
+      default:
+        return;
+    }
+  }
+
+  private async buildLifecycleSummary(
+    baseWhere: Prisma.UserWhereInput,
+    includeInactive: boolean,
+  ) {
+    const memberBase: Prisma.UserWhereInput = {
+      AND: [baseWhere, { role: { in: MEMBER_ROLES } }],
+    };
+
+    const countWith = (extra: Prisma.UserWhereInput) =>
+      this.prisma.user.count({ where: { AND: [memberBase, extra] } });
+
+    const [
+      noProfile,
+      inProgress,
+      pendingReview,
+      needsChanges,
+      verified,
+      paused,
+      inactive,
+      staff,
+    ] = await Promise.all([
+      countWith({
+        isActive: true,
+        profile: { is: null },
+      }),
+      countWith({
+        isActive: true,
+        profile: { is: { isVerified: false, isPaused: false } },
+        AND: [{ NOT: this.rejectionWhere() }, { NOT: this.pendingReviewWhere() }],
+      }),
+      countWith({
+        isActive: true,
+        profile: { is: { isVerified: false, isPaused: false } },
+        AND: [this.pendingReviewWhere(), { NOT: this.rejectionWhere() }],
+      }),
+      countWith({
+        isActive: true,
+        profile: { is: { isVerified: false, isPaused: false } },
+        AND: [this.rejectionWhere()],
+      }),
+      countWith({
+        isActive: true,
+        profile: { is: { isVerified: true, isPaused: false } },
+      }),
+      countWith({
+        isActive: true,
+        profile: { is: { isPaused: true } },
+      }),
+      includeInactive
+        ? this.prisma.user.count({
+            where: { AND: [baseWhere, { isActive: false }] },
+          })
+        : Promise.resolve(0),
+      this.prisma.user.count({
+        where: {
+          AND: [
+            baseWhere,
+            { role: { in: STAFF_ROLES } },
+            ...(includeInactive ? [] : [{ isActive: true }]),
+          ],
+        },
+      }),
+    ]);
+
+    return {
+      noProfile,
+      inProgress,
+      pendingReview,
+      needsChanges,
+      verified,
+      paused,
+      inactive,
+      staff,
+    };
+  }
+
+  private deriveMemberLifecycleStatus(
+    user: {
+      isActive: boolean;
+      phoneReviewStatus: MediaReviewStatus | null;
+    },
+    profile: MemberListProfile | null,
+  ): AdminMemberLifecycleStatus | null {
+    if (!user.isActive) return 'inactive';
+    if (!profile) return 'no_profile';
+    if (profile.isPaused) return 'paused';
+    if (profile.isVerified) return 'verified';
+
+    const rejected =
+      user.phoneReviewStatus === MediaReviewStatus.rejected ||
+      profile.profileBiodataReviewStatus === MediaReviewStatus.rejected ||
+      profile.photos.some((p) => p.status === MediaReviewStatus.rejected) ||
+      profile.nidDocuments.some((d) => d.status === MediaReviewStatus.rejected);
+    if (rejected) return 'needs_changes';
+
+    const pending =
+      user.phoneReviewStatus === MediaReviewStatus.pending ||
+      profile.profileBiodataReviewStatus === MediaReviewStatus.pending ||
+      profile.photos.some((p) => p.status === MediaReviewStatus.pending) ||
+      profile.nidDocuments.some((d) => d.status === MediaReviewStatus.pending);
+    if (pending) return 'pending_review';
+
+    return 'in_progress';
+  }
+
   private toListItem(
     user: Prisma.UserGetPayload<{
       include: {
-        profile: {
-          select: {
-            id: true;
-            profileCode: true;
-            fullName: true;
-            isVerified: true;
-            updatedAt: true;
-          };
-        };
+        profile: { select: typeof MEMBER_LIST_PROFILE_SELECT };
         staffProfile: {
           select: {
             id: true;
@@ -389,6 +636,15 @@ export class AdminProfilesService {
     }>,
   ) {
     const isStaff = isStaffRole(user.role);
+    const memberStatus = isStaff
+      ? null
+      : this.deriveMemberLifecycleStatus(
+          {
+            isActive: user.isActive,
+            phoneReviewStatus: user.phoneReviewStatus ?? null,
+          },
+          user.profile,
+        );
 
     return {
       userId: user.id,
@@ -405,6 +661,8 @@ export class AdminProfilesService {
       designation: user.staffProfile?.designation ?? null,
       officeDistrict: user.staffProfile?.officeDistrict ?? null,
       isVerified: user.profile?.isVerified ?? null,
+      isPaused: user.profile?.isPaused ?? false,
+      memberStatus,
       subscriptionPlan: user.subscription?.plan ?? 'free',
       isPaidMember: isPaidMember(user.subscription),
       updatedAt: (

@@ -1977,7 +1977,7 @@
     },
     "profiles": {
       "title": "All profiles",
-      "hint": "Browse active member matrimonial profiles and staff accounts. Deleted accounts are hidden unless you enable the filter below.",
+      "hint": "Browse members by verification status. Deleted accounts stay hidden unless you enable the option below.",
       "count": "{count} account(s)",
       "empty": "No profiles match your search.",
       "selectProfile": "Select a profile to view details.",
@@ -1999,6 +1999,26 @@
       "inactive": "Inactive",
       "deleted": "Deleted",
       "showDeletedAccounts": "Show deleted accounts",
+      "statusFiltersHint": "Click a status to filter the list. Click again to clear.",
+      "status": {
+        "verified": "Verified",
+        "pending_review": "Pending review",
+        "needs_changes": "Needs changes",
+        "in_progress": "In progress",
+        "no_profile": "No profile yet",
+        "paused": "Paused",
+        "inactive": "Deleted"
+      },
+      "summary": {
+        "verified": "{count} verified",
+        "pendingReview": "{count} pending review",
+        "needsChanges": "{count} needs changes",
+        "inProgress": "{count} in progress",
+        "noProfile": "{count} no profile",
+        "paused": "{count} paused",
+        "inactive": "{count} deleted",
+        "staff": "{count} staff"
+      },
       "prevPage": "Previous",
       "nextPage": "Next",
       "pageOf": "Page {page} of {total}",

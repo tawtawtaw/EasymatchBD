@@ -12,8 +12,10 @@ import {
   getAdminMemberProfile,
   getAdminStaffProfile,
   listAdminProfiles,
+  type AdminMemberLifecycleStatus,
   type AdminProfileKind,
   type AdminProfileListItem,
+  type AdminProfilesSummary,
   type AdminStaffProfileDetail,
 } from "@/lib/admin-profiles";
 import { createProfileDeletionRequest, listProfileDeletionRequests } from "@/lib/admin-profile-deletions";
@@ -55,6 +57,38 @@ function statusClass(status: string) {
   }
 }
 
+function memberStatusClass(status: AdminMemberLifecycleStatus) {
+  switch (status) {
+    case "verified":
+      return "bg-emerald-100 text-emerald-900";
+    case "pending_review":
+      return "bg-amber-100 text-amber-950";
+    case "needs_changes":
+      return "bg-red-100 text-red-900";
+    case "in_progress":
+      return "bg-sky-100 text-sky-900";
+    case "no_profile":
+      return "bg-zinc-100 text-zinc-700";
+    case "paused":
+      return "bg-violet-100 text-violet-900";
+    case "inactive":
+      return "bg-zinc-800 text-white";
+    default:
+      return "bg-zinc-100 text-zinc-700";
+  }
+}
+
+const EMPTY_SUMMARY: AdminProfilesSummary = {
+  noProfile: 0,
+  inProgress: 0,
+  pendingReview: 0,
+  needsChanges: 0,
+  verified: 0,
+  paused: 0,
+  inactive: 0,
+  staff: 0,
+};
+
 export function AdminProfilesPanel({
   onError,
   onMessage,
@@ -75,9 +109,13 @@ export function AdminProfilesPanel({
 
   const [items, setItems] = useState<AdminProfileListItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState<AdminProfilesSummary>(EMPTY_SUMMARY);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [kind, setKind] = useState<AdminProfileKind | "all">("all");
+  const [kind, setKind] = useState<AdminProfileKind | "all">("member");
+  const [statusFilter, setStatusFilter] = useState<
+    AdminMemberLifecycleStatus | "all"
+  >("all");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [selected, setSelected] = useState<AdminProfileListItem | null>(null);
@@ -174,11 +212,14 @@ export function AdminProfilesPanel({
         page,
         limit: 25,
         q: appliedSearch || undefined,
-        kind,
-        includeInactive: canRequestDeletion && showDeleted,
+        kind: statusFilter === "all" ? kind : "member",
+        includeInactive:
+          (canRequestDeletion && showDeleted) || statusFilter === "inactive",
+        status: statusFilter,
       });
       setItems(data.items);
       setTotal(data.total);
+      setSummary(data.summary ?? EMPTY_SUMMARY);
       setSelected((current) => {
         if (!current) return null;
         const stillVisible = data.items.some(
@@ -210,7 +251,19 @@ export function AdminProfilesPanel({
     onError,
     page,
     showDeleted,
+    statusFilter,
   ]);
+
+  function applyStatusFilter(next: AdminMemberLifecycleStatus | "all") {
+    setStatusFilter((current) => (current === next ? "all" : next));
+    setPage(1);
+    setSelected(null);
+    setMemberDetail(null);
+    setStaffDetail(null);
+    if (next !== "all" && next !== "inactive") {
+      setKind("member");
+    }
+  }
 
   useEffect(() => {
     void loadList();
@@ -476,11 +529,12 @@ export function AdminProfilesPanel({
               type="button"
               onClick={() => {
                 setKind(value);
+                setStatusFilter("all");
                 setPage(1);
                 setSelected(null);
               }}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                kind === value
+                kind === value && statusFilter === "all"
                   ? "bg-zinc-900 text-white"
                   : "border border-zinc-300 text-zinc-700 hover:bg-zinc-50"
               }`}
@@ -490,6 +544,96 @@ export function AdminProfilesPanel({
           ))}
         </div>
 
+        <p className="mt-3 text-xs text-zinc-500">{t("statusFiltersHint")}</p>
+        <div className="mt-2 flex flex-wrap gap-2 text-xs">
+          {(
+            [
+              {
+                key: "verified" as const,
+                count: summary.verified,
+                labelKey: "summary.verified" as const,
+                activeClass: "bg-emerald-200 text-emerald-950 ring-2 ring-emerald-500",
+                idleClass: "bg-emerald-100 text-emerald-900 hover:bg-emerald-200",
+              },
+              {
+                key: "pending_review" as const,
+                count: summary.pendingReview,
+                labelKey: "summary.pendingReview" as const,
+                activeClass: "bg-amber-200 text-amber-950 ring-2 ring-amber-500",
+                idleClass: "bg-amber-100 text-amber-900 hover:bg-amber-200",
+              },
+              {
+                key: "needs_changes" as const,
+                count: summary.needsChanges,
+                labelKey: "summary.needsChanges" as const,
+                activeClass: "bg-red-200 text-red-950 ring-2 ring-red-500",
+                idleClass: "bg-red-100 text-red-900 hover:bg-red-200",
+              },
+              {
+                key: "in_progress" as const,
+                count: summary.inProgress,
+                labelKey: "summary.inProgress" as const,
+                activeClass: "bg-sky-200 text-sky-950 ring-2 ring-sky-500",
+                idleClass: "bg-sky-100 text-sky-900 hover:bg-sky-200",
+              },
+              {
+                key: "no_profile" as const,
+                count: summary.noProfile,
+                labelKey: "summary.noProfile" as const,
+                activeClass: "bg-zinc-300 text-zinc-950 ring-2 ring-zinc-500",
+                idleClass: "bg-zinc-200 text-zinc-800 hover:bg-zinc-300",
+              },
+              {
+                key: "paused" as const,
+                count: summary.paused,
+                labelKey: "summary.paused" as const,
+                activeClass: "bg-violet-200 text-violet-950 ring-2 ring-violet-500",
+                idleClass: "bg-violet-100 text-violet-900 hover:bg-violet-200",
+              },
+            ] as const
+          ).map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => applyStatusFilter(chip.key)}
+              aria-pressed={statusFilter === chip.key}
+              className={`rounded-full px-2.5 py-1 font-medium transition ${
+                statusFilter === chip.key ? chip.activeClass : chip.idleClass
+              }`}
+            >
+              {t(chip.labelKey, { count: chip.count })}
+            </button>
+          ))}
+          {kind === "all" || kind === "staff" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setKind("staff");
+                setStatusFilter("all");
+                setPage(1);
+                setSelected(null);
+              }}
+              className="rounded-full bg-blue-100 px-2.5 py-1 font-medium text-blue-900"
+            >
+              {t("summary.staff", { count: summary.staff })}
+            </button>
+          ) : null}
+          {canRequestDeletion && (showDeleted || statusFilter === "inactive") ? (
+            <button
+              type="button"
+              onClick={() => applyStatusFilter("inactive")}
+              aria-pressed={statusFilter === "inactive"}
+              className={`rounded-full px-2.5 py-1 font-medium transition ${
+                statusFilter === "inactive"
+                  ? "bg-zinc-800 text-white ring-2 ring-zinc-600"
+                  : "bg-zinc-700 text-white hover:bg-zinc-800"
+              }`}
+            >
+              {t("summary.inactive", { count: summary.inactive })}
+            </button>
+          ) : null}
+        </div>
+
         {canRequestDeletion ? (
           <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-zinc-700">
             <input
@@ -497,6 +641,9 @@ export function AdminProfilesPanel({
               checked={showDeleted}
               onChange={(e) => {
                 setShowDeleted(e.target.checked);
+                if (!e.target.checked && statusFilter === "inactive") {
+                  setStatusFilter("all");
+                }
                 setPage(1);
                 setSelected(null);
                 setMemberDetail(null);
@@ -559,8 +706,15 @@ export function AdminProfilesPanel({
                     >
                       {t(`kind.${item.kind}`)}
                     </span>
-                    {!item.isActive ? (
-                      <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-700">
+                    {item.kind === "member" && item.memberStatus ? (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${memberStatusClass(item.memberStatus)}`}
+                      >
+                        {t(`status.${item.memberStatus}`)}
+                      </span>
+                    ) : null}
+                    {!item.isActive && item.memberStatus !== "inactive" ? (
+                      <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
                         {t("deleted")}
                       </span>
                     ) : null}
@@ -594,14 +748,9 @@ export function AdminProfilesPanel({
                           .filter(Boolean)
                           .join(" · ") || t("loginPhone", { value: "—" })}
                   </p>
-                  <p className="text-xs text-zinc-500">
-                    {item.kind === "member" && item.isVerified !== null
-                      ? item.isVerified ? t("verified") : t("notVerified")
-                      : null}
-                    {item.kind === "staff" && item.designation
-                      ? item.designation
-                      : null}
-                  </p>
+                  {item.kind === "staff" && item.designation ? (
+                    <p className="text-xs text-zinc-500">{item.designation}</p>
+                  ) : null}
                 </button>
               </li>
             ))}

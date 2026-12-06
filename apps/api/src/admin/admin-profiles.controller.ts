@@ -24,8 +24,20 @@ import { UpdatePersonalDto } from '../profiles/dto/update-personal.dto';
 import { AdminBiodataCsvExportService } from './admin-biodata-csv-export.service';
 import {
   AdminProfilesService,
+  type AdminMemberLifecycleStatus,
   type AdminProfileKind,
 } from './admin-profiles.service';
+
+const MEMBER_STATUS_FILTERS: Array<AdminMemberLifecycleStatus | 'all'> = [
+  'all',
+  'verified',
+  'pending_review',
+  'needs_changes',
+  'in_progress',
+  'no_profile',
+  'paused',
+  'inactive',
+];
 
 const ADMIN_PROFILE_VIEW_ROLES = [
   UserRole.SUPER_ADMIN,
@@ -125,7 +137,9 @@ export class AdminProfilesController {
     @Query('kind') kind?: AdminProfileKind | 'all',
     @Query('role') role?: string,
     @Query('includeInactive') includeInactive?: string,
+    @Query('status') status?: string,
   ) {
+    const normalizedStatus = (status ?? 'all').trim().toLowerCase();
     return this.adminProfiles.listProfiles({
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
@@ -133,6 +147,11 @@ export class AdminProfilesController {
       kind: kind === 'member' || kind === 'staff' || kind === 'all' ? kind : 'all',
       role,
       includeInactive: includeInactive === 'true' || includeInactive === '1',
+      status: MEMBER_STATUS_FILTERS.includes(
+        normalizedStatus as AdminMemberLifecycleStatus | 'all',
+      )
+        ? (normalizedStatus as AdminMemberLifecycleStatus | 'all')
+        : 'all',
     });
   }
 }
