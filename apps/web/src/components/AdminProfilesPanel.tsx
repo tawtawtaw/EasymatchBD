@@ -12,7 +12,9 @@ import {
   getAdminMemberProfile,
   getAdminStaffProfile,
   listAdminProfiles,
+  needsChangeReasonsFromSubmission,
   type AdminMemberLifecycleStatus,
+  type AdminNeedsChangeReason,
   type AdminProfileKind,
   type AdminProfileListItem,
   type AdminProfilesSummary,
@@ -286,7 +288,18 @@ export function AdminProfilesPanel({
 
       try {
         if (item.kind === "member" && item.profileId) {
-          setMemberDetail(await getAdminMemberProfile(token, item.profileId));
+          const detail = await getAdminMemberProfile(token, item.profileId);
+          setMemberDetail(detail);
+          const reasons = needsChangeReasonsFromSubmission(detail);
+          setSelected({
+            ...item,
+            needsChangeReasons: reasons,
+            phoneReviewStatus: detail.phoneReviewStatus ?? null,
+            memberStatus:
+              reasons.length > 0
+                ? "needs_changes"
+                : item.memberStatus,
+          });
         } else if (item.kind === "staff") {
           setStaffDetail(await getAdminStaffProfile(token, item.userId));
         }
@@ -314,6 +327,7 @@ export function AdminProfilesPanel({
     void getAdminMemberProfile(token, profileId)
       .then((detail) => {
         if (cancelled) return;
+        const reasons = needsChangeReasonsFromSubmission(detail);
         const listItem: AdminProfileListItem = {
           userId: detail.userId,
           kind: "member",
@@ -327,6 +341,9 @@ export function AdminProfilesPanel({
           designation: null,
           officeDistrict: null,
           isVerified: detail.isVerified,
+          memberStatus: reasons.length > 0 ? "needs_changes" : null,
+          needsChangeReasons: reasons,
+          phoneReviewStatus: detail.phoneReviewStatus ?? null,
           subscriptionPlan: null,
           isPaidMember: false,
           updatedAt: new Date().toISOString(),
@@ -748,6 +765,18 @@ export function AdminProfilesPanel({
                           .filter(Boolean)
                           .join(" · ") || t("loginPhone", { value: "—" })}
                   </p>
+                  {item.kind === "member" &&
+                  item.needsChangeReasons &&
+                  item.needsChangeReasons.length > 0 ? (
+                    <p className="mt-1 text-xs font-medium text-red-800">
+                      {t("needsChangesTitle")}:{" "}
+                      {item.needsChangeReasons
+                        .map((reason) =>
+                          t(`needsChangeReasons.${reason}` as "needsChangeReasons.biodata"),
+                        )
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                   {item.kind === "staff" && item.designation ? (
                     <p className="text-xs text-zinc-500">{item.designation}</p>
                   ) : null}
@@ -800,6 +829,24 @@ export function AdminProfilesPanel({
               </p>
             </div>
 
+            {selected.needsChangeReasons &&
+            selected.needsChangeReasons.length > 0 ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950">
+                <p className="font-semibold">{t("needsChangesTitle")}</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {selected.needsChangeReasons.map(
+                    (reason: AdminNeedsChangeReason) => (
+                      <li key={reason}>
+                        {t(
+                          `needsChangeReasons.${reason}` as "needsChangeReasons.biodata",
+                        )}
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </div>
+            ) : null}
+
             <dl className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm md:grid-cols-2 [&>*]:min-w-0">
               <div>
                 <dt className="text-zinc-500">{t("loginEmailLabel")}</dt>
@@ -819,6 +866,25 @@ export function AdminProfilesPanel({
                   {memberDetail.phoneVerifiedAt
                     ? tv("phoneVerifiedYes")
                     : tv("phoneVerifiedNo")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-zinc-500">{t("phoneReviewLabel")}</dt>
+                <dd
+                  className={`font-semibold ${
+                    (memberDetail.phoneReviewStatus ??
+                      selected.phoneReviewStatus) === "rejected"
+                      ? "text-red-800"
+                      : "text-zinc-900"
+                  }`}
+                >
+                  {t(
+                    `phoneReviewStatus.${
+                      memberDetail.phoneReviewStatus ??
+                      selected.phoneReviewStatus ??
+                      "none"
+                    }` as "phoneReviewStatus.none",
+                  )}
                 </dd>
               </div>
               <div>

@@ -2009,6 +2009,20 @@
         "paused": "Paused",
         "inactive": "Deleted"
       },
+      "needsChangesTitle": "Member must fix",
+      "needsChangeReasons": {
+        "biodata": "Biodata rejected",
+        "photo": "Photo rejected",
+        "identity": "ID document rejected",
+        "contact_phone": "Contact phone rejected"
+      },
+      "phoneReviewLabel": "Contact phone review",
+      "phoneReviewStatus": {
+        "pending": "Pending",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "none": "Not submitted"
+      },
       "summary": {
         "verified": "{count} verified",
         "pendingReview": "{count} pending review",

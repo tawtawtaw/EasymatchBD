@@ -51,6 +51,12 @@ export type AdminMemberLifecycleStatus =
   | 'verified'
   | 'paused';
 
+export type AdminNeedsChangeReason =
+  | 'biodata'
+  | 'photo'
+  | 'identity'
+  | 'contact_phone';
+
 export type AdminProfilesQuery = {
   page?: number;
   limit?: number;
@@ -586,6 +592,29 @@ export class AdminProfilesService {
     };
   }
 
+  private collectNeedsChangeReasons(
+    user: { phoneReviewStatus: MediaReviewStatus | null },
+    profile: MemberListProfile | null,
+  ): AdminNeedsChangeReason[] {
+    if (!profile) return [];
+    const reasons: AdminNeedsChangeReason[] = [];
+    if (profile.profileBiodataReviewStatus === MediaReviewStatus.rejected) {
+      reasons.push('biodata');
+    }
+    if (profile.photos.some((p) => p.status === MediaReviewStatus.rejected)) {
+      reasons.push('photo');
+    }
+    if (
+      profile.nidDocuments.some((d) => d.status === MediaReviewStatus.rejected)
+    ) {
+      reasons.push('identity');
+    }
+    if (user.phoneReviewStatus === MediaReviewStatus.rejected) {
+      reasons.push('contact_phone');
+    }
+    return reasons;
+  }
+
   private deriveMemberLifecycleStatus(
     user: {
       isActive: boolean;
@@ -598,12 +627,8 @@ export class AdminProfilesService {
     if (profile.isPaused) return 'paused';
     if (profile.isVerified) return 'verified';
 
-    const rejected =
-      user.phoneReviewStatus === MediaReviewStatus.rejected ||
-      profile.profileBiodataReviewStatus === MediaReviewStatus.rejected ||
-      profile.photos.some((p) => p.status === MediaReviewStatus.rejected) ||
-      profile.nidDocuments.some((d) => d.status === MediaReviewStatus.rejected);
-    if (rejected) return 'needs_changes';
+    const reasons = this.collectNeedsChangeReasons(user, profile);
+    if (reasons.length > 0) return 'needs_changes';
 
     const pending =
       user.phoneReviewStatus === MediaReviewStatus.pending ||
@@ -636,12 +661,19 @@ export class AdminProfilesService {
     }>,
   ) {
     const isStaff = isStaffRole(user.role);
+    const phoneReviewStatus = user.phoneReviewStatus ?? null;
+    const needsChangeReasons = isStaff
+      ? []
+      : this.collectNeedsChangeReasons(
+          { phoneReviewStatus },
+          user.profile,
+        );
     const memberStatus = isStaff
       ? null
       : this.deriveMemberLifecycleStatus(
           {
             isActive: user.isActive,
-            phoneReviewStatus: user.phoneReviewStatus ?? null,
+            phoneReviewStatus,
           },
           user.profile,
         );
@@ -663,6 +695,8 @@ export class AdminProfilesService {
       isVerified: user.profile?.isVerified ?? null,
       isPaused: user.profile?.isPaused ?? false,
       memberStatus,
+      needsChangeReasons,
+      phoneReviewStatus: isStaff ? null : phoneReviewStatus,
       subscriptionPlan: user.subscription?.plan ?? 'free',
       isPaidMember: isPaidMember(user.subscription),
       updatedAt: (

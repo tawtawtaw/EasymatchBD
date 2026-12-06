@@ -1988,6 +1988,20 @@
         "paused": "বিরতি",
         "inactive": "মুছে ফেলা"
       },
+      "needsChangesTitle": "সদস্যকে ঠিক করতে হবে",
+      "needsChangeReasons": {
+        "biodata": "বায়োডাটা প্রত্যাখ্যাত",
+        "photo": "ছবি প্রত্যাখ্যাত",
+        "identity": "পরিচয়পত্র প্রত্যাখ্যাত",
+        "contact_phone": "যোগাযোগের ফোন প্রত্যাখ্যাত"
+      },
+      "phoneReviewLabel": "যোগাযোগের ফোন পর্যালোচনা",
+      "phoneReviewStatus": {
+        "pending": "অপেক্ষমাণ",
+        "approved": "অনুমোদিত",
+        "rejected": "প্রত্যাখ্যাত",
+        "none": "জমা দেওয়া হয়নি"
+      },
       "summary": {
         "verified": "{count} যাচাইকৃত",
         "pendingReview": "{count} পর্যালোচনা অপেক্ষমাণ",

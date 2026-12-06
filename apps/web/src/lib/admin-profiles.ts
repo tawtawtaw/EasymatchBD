@@ -13,6 +13,31 @@ export type AdminMemberLifecycleStatus =
   | "verified"
   | "paused";
 
+export type AdminNeedsChangeReason =
+  | "biodata"
+  | "photo"
+  | "identity"
+  | "contact_phone";
+
+/** Derive rejected items from a verification submission (detail / deep-link). */
+export function needsChangeReasonsFromSubmission(detail: {
+  phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
+  profileBiodataReviewStatus?: "pending" | "approved" | "rejected" | null;
+  photos?: { status: "pending" | "approved" | "rejected" }[];
+  nidDocuments?: { status: "pending" | "approved" | "rejected" }[];
+}): AdminNeedsChangeReason[] {
+  const reasons: AdminNeedsChangeReason[] = [];
+  if (detail.profileBiodataReviewStatus === "rejected") reasons.push("biodata");
+  if (detail.photos?.some((photo) => photo.status === "rejected")) {
+    reasons.push("photo");
+  }
+  if (detail.nidDocuments?.some((doc) => doc.status === "rejected")) {
+    reasons.push("identity");
+  }
+  if (detail.phoneReviewStatus === "rejected") reasons.push("contact_phone");
+  return reasons;
+}
+
 export type AdminProfilesSummary = {
   noProfile: number;
   inProgress: number;
@@ -39,6 +64,8 @@ export type AdminProfileListItem = {
   isVerified: boolean | null;
   isPaused?: boolean;
   memberStatus: AdminMemberLifecycleStatus | null;
+  needsChangeReasons?: AdminNeedsChangeReason[];
+  phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
   subscriptionPlan: string | null;
   isPaidMember: boolean;
   updatedAt: string;
