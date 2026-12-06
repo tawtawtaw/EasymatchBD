@@ -2,6 +2,8 @@
 
 Deploy **web** and **api** only. **mobile** is Expo/EAS — not a Railway service.
 
+To withdraw a bad live release, see **[ROLLBACK.md](./ROLLBACK.md)**.
+
 ## Critical: Root Directory must be blank
 
 Both services must use the **repo root** as Root Directory (leave the field empty).
