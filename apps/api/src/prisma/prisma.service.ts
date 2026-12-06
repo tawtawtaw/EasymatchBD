@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { ensureAbroadPhoneSchema } from './ensure-abroad-phone-schema';
 import { ensureConnectionEndedSchema } from './ensure-connection-ended-schema';
 import { ensureMarketingBannerSchema } from './ensure-marketing-banner-schema';
 import { ensureAndroidAppReleaseSchema } from './ensure-android-app-release-schema';
@@ -28,6 +29,8 @@ export class PrismaService
       await ensureStaffAssistedSchema(this, this.logger);
       // Always ensure — authenticated tabs query Connection.endedAt.
       await ensureConnectionEndedSchema(this, this.logger);
+      // Auth/me + verification select phoneReviewStatus / identityDocumentKind.
+      await ensureAbroadPhoneSchema(this, this.logger);
     }
   }
 
