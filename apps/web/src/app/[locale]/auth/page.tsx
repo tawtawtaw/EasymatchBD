@@ -7,7 +7,9 @@ import {
   AUTH_TOKEN_KEY,
   getRedirectHint,
   restoreDeviceSession,
+  sendEmailOtp,
   sendOtp,
+  verifyEmailOtp,
   verifyOtp,
   type AuthOtpPurpose,
 } from "@/lib/api";
@@ -23,8 +25,9 @@ import {
 import { isStaffRole } from "@easymatch/shared";
 import { staffHomePath } from "@/lib/staff-routing";
 
-type AuthStep = "phone" | "otp" | "done";
+type AuthStep = "identity" | "otp" | "done";
 type AuthMode = "member" | "staff";
+type MemberChannel = "mobile" | "email";
 
 type SignedInProfile = {
   phone: string | null;
@@ -62,17 +65,24 @@ export default function AuthPage() {
   const tc = useTranslations("common");
   const router = useRouter();
   const [authMode, setAuthMode] = useState<AuthMode>("member");
-  const [step, setStep] = useState<AuthStep>("phone");
+  const [memberChannel, setMemberChannel] = useState<MemberChannel>("mobile");
+  const [step, setStep] = useState<AuthStep>("identity");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(true);
+  const [outsideBangladeshConfirmed, setOutsideBangladeshConfirmed] =
+    useState(false);
   const [profile, setProfile] = useState<SignedInProfile | null>(null);
 
   const otpPurpose: AuthOtpPurpose = authMode === "staff" ? "staff" : "member";
+  const useEmailChannel = memberChannel === "email";
+  const memberAbroadEmail =
+    authMode === "member" && useEmailChannel;
 
   async function loadSignedInUser(token: string, redirect = false) {
     const user = await getRedirectHint(token);
@@ -108,13 +118,17 @@ export default function AuthPage() {
     if (!device) return;
 
     setRedirecting(true);
-    restoreDeviceSession(device.phone, device.deviceToken, device.purpose)
+    restoreDeviceSession(
+      { phone: device.phone, email: device.email },
+      device.deviceToken,
+      device.purpose,
+    )
       .then((result) => {
         setAuthToken(result.accessToken);
         if (result.deviceToken) {
           setDeviceSession(
             result.deviceToken,
-            device.phone,
+            { phone: device.phone, email: device.email },
             device.purpose,
           );
         }
@@ -137,9 +151,21 @@ export default function AuthPage() {
     setLoading(true);
 
     try {
-      const result = await sendOtp(phone, otpPurpose);
-      setPhone(result.phone);
-      setDevOtp(result.devOtp ?? null);
+      if (useEmailChannel) {
+        const result = await sendEmailOtp(email, {
+          purpose: otpPurpose,
+          // New abroad registration needs attestation; existing members may omit it.
+          outsideBangladeshConfirmed: memberAbroadEmail
+            ? outsideBangladeshConfirmed
+            : undefined,
+        });
+        setEmail(result.email);
+        setDevOtp(result.devOtp ?? null);
+      } else {
+        const result = await sendOtp(phone, otpPurpose);
+        setPhone(result.phone);
+        setDevOtp(result.devOtp ?? null);
+      }
       setStep("otp");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send OTP");
@@ -154,10 +180,16 @@ export default function AuthPage() {
     setLoading(true);
 
     try {
-      const result = await verifyOtp(phone, code, otpPurpose, rememberDevice);
+      const result = useEmailChannel
+        ? await verifyEmailOtp(email, code, rememberDevice, otpPurpose)
+        : await verifyOtp(phone, code, otpPurpose, rememberDevice);
       setAuthToken(result.accessToken);
       if (result.deviceToken) {
-        setDeviceSession(result.deviceToken, phone, otpPurpose);
+        setDeviceSession(
+          result.deviceToken,
+          useEmailChannel ? { email } : { phone },
+          otpPurpose,
+        );
       }
       setRedirecting(true);
       router.replace(
@@ -178,15 +210,26 @@ export default function AuthPage() {
     setProfile(null);
     setCode("");
     setDevOtp(null);
-    setStep("phone");
+    setStep("identity");
   }
 
   function switchAuthMode(mode: AuthMode) {
     setAuthMode(mode);
+    setMemberChannel("mobile");
+    setOutsideBangladeshConfirmed(false);
     setError(null);
-    setStep("phone");
+    setStep("identity");
     setCode("");
     setDevOtp(null);
+  }
+
+  function switchMemberChannel(channel: MemberChannel) {
+    setMemberChannel(channel);
+    setError(null);
+    setStep("identity");
+    setCode("");
+    setDevOtp(null);
+    setOutsideBangladeshConfirmed(false);
   }
 
   const profileComplete = profile ? isProfileComplete(profile) : false;
@@ -211,11 +254,15 @@ export default function AuthPage() {
 
   const subtitle = signedIn
     ? t("signedIn")
-    : authMode === "member"
-      ? t("otpHint")
-      : step === "otp"
-        ? t("otpHint")
-        : t("staffSignInHint");
+    : authMode === "staff"
+      ? useEmailChannel
+        ? t("staffEmailOtpHint")
+        : step === "otp"
+          ? t("otpHint")
+          : t("staffSignInHint")
+      : useEmailChannel
+        ? t("emailOtpHint")
+        : t("otpHint");
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-rose-50 to-white px-6 py-16">
@@ -255,6 +302,37 @@ export default function AuthPage() {
           </div>
         )}
 
+        {!signedIn && step === "identity" && (
+          <div className="flex rounded-xl border border-zinc-200 bg-zinc-50 p-1 text-sm font-semibold">
+            <button
+              type="button"
+              onClick={() => switchMemberChannel("mobile")}
+              className={`flex-1 rounded-lg px-3 py-2 transition ${
+                memberChannel === "mobile"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              {authMode === "staff"
+                ? t("staffChannelMobile")
+                : t("memberChannelMobile")}
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMemberChannel("email")}
+              className={`flex-1 rounded-lg px-3 py-2 transition ${
+                memberChannel === "email"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              {authMode === "staff"
+                ? t("staffChannelEmail")
+                : t("memberChannelEmail")}
+            </button>
+          </div>
+        )}
+
         <div className="rounded-2xl border border-zinc-300 bg-white p-6 shadow-md">
           {error && (
             <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -262,19 +340,52 @@ export default function AuthPage() {
             </p>
           )}
 
-          {!signedIn && step === "phone" && (
+          {!signedIn && step === "identity" && (
             <form onSubmit={handleSendOtp} className="space-y-4">
-              <label className="block space-y-2">
-                <span className="field-label">{t("mobile")}</span>
-                <input
-                  type="tel"
-                  required
-                  placeholder={t("mobilePlaceholder")}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="field-input px-4 py-3"
-                />
-              </label>
+              {useEmailChannel ? (
+                <>
+                  <label className="block space-y-2">
+                    <span className="field-label">{t("email")}</span>
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      placeholder={t("emailPlaceholder")}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="field-input px-4 py-3"
+                    />
+                  </label>
+                  {memberAbroadEmail ? (
+                    <div className="space-y-3">
+                      <p className="text-sm text-zinc-600">{t("emailExistingHint")}</p>
+                      <label className="flex items-start gap-3 text-sm text-zinc-800">
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4 rounded border-zinc-300 text-rose-700 focus:ring-rose-600"
+                          checked={outsideBangladeshConfirmed}
+                          onChange={(e) =>
+                            setOutsideBangladeshConfirmed(e.target.checked)
+                          }
+                        />
+                        <span>{t("outsideBdConfirm")}</span>
+                      </label>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <label className="block space-y-2">
+                  <span className="field-label">{t("mobile")}</span>
+                  <input
+                    type="tel"
+                    required
+                    placeholder={t("mobilePlaceholder")}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="field-input px-4 py-3"
+                  />
+                </label>
+              )}
               <button
                 type="submit"
                 disabled={loading}
@@ -289,7 +400,9 @@ export default function AuthPage() {
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <p className="text-sm text-zinc-800">
                 {t("codeSent")}{" "}
-                <span className="font-semibold text-zinc-950">{phone}</span>
+                <span className="font-semibold text-zinc-950">
+                  {useEmailChannel ? email : phone}
+                </span>
               </p>
               {devOtp && (
                 <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -332,13 +445,13 @@ export default function AuthPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setStep("phone");
+                  setStep("identity");
                   setCode("");
                   setDevOtp(null);
                 }}
                 className="w-full text-sm font-medium text-zinc-700 hover:text-zinc-950"
               >
-                {t("differentNumber")}
+                {useEmailChannel ? t("differentEmail") : t("differentNumber")}
               </button>
             </form>
           )}

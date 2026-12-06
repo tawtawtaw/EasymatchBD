@@ -1,11 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { MediaReviewStatus, Prisma } from '@prisma/client';
+import {
+  IdentityDocumentKind,
+  MediaReviewStatus,
+  NidDocumentSide,
+  Prisma,
+} from '@prisma/client';
 import {
   feetInchesToCm,
   isBangladeshAddress,
@@ -19,6 +25,7 @@ import {
   NID_DOCUMENT_SUBJECTS,
   ON_BEHALF_RELATIONS,
   MEMBER_PROFILE_CREATION_MODES,
+  normalizeMemberContactMobile,
   showBeardPreferenceField,
   showHasBeardField,
   showHijabPracticeField,
@@ -72,7 +79,20 @@ const completionInclude = {
   partnerPreference: { select: { ageMin: true } },
   photos: { select: { id: true, type: true } },
   nidDocuments: { select: { side: true, subject: true } },
+  user: {
+    select: {
+      emailVerifiedAt: true,
+      phone: true,
+      phoneVerifiedAt: true,
+      phoneReviewStatus: true,
+    },
+  },
 } satisfies Prisma.ProfileInclude;
+
+/** Completion may be computed from fuller profile payloads that omit `user`. */
+type CompletionProfileInput = Omit<CompletionProfile, 'user'> & {
+  user?: CompletionProfile['user'] | null;
+};
 
 type CompletionProfile = Prisma.ProfileGetPayload<{
   include: typeof completionInclude;
@@ -110,6 +130,18 @@ export class ProfilesService {
     auth.clearFullProfileCache(userId);
   }
 
+  /** MediaService owns /profiles/me/media TTL cache; clear after profile/phone/ID kind writes. */
+  private clearMediaSummaryCache(userId: string) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { MediaService } = require('./media.service') as {
+      MediaService: new (...args: never[]) => {
+        clearMediaSummaryCacheForUser(userId: string): void;
+      };
+    };
+    const media = this.moduleRef.get(MediaService, { strict: false });
+    media.clearMediaSummaryCacheForUser(userId);
+  }
+
   async getMemberHomeSummary(userId: string) {
     const profile = await this.ensureProfileForCompletion(userId);
     const primaryPhoto = profile.photos.find((photo) => photo.type === 'primary');
@@ -120,6 +152,185 @@ export class ProfilesService {
       primaryPhotoId: primaryPhoto?.id ?? null,
       ...this.calculateCompletion(profile),
     };
+  }
+
+  /**
+   * Email/abroad members: contact mobile for staff call/WhatsApp verify.
+   * Accepts foreign E.164 or Bangladesh +880 (return-home). Login stays email.
+   */
+  async setContactPhone(userId: string, rawPhone: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        emailVerifiedAt: true,
+        phone: true,
+        phoneVerifiedAt: true,
+        phoneReviewStatus: true,
+        profile: {
+          select: {
+            id: true,
+            profileCode: true,
+            profileBiodataReviewStatus: true,
+            isVerified: true,
+          },
+        },
+      },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    if (!user.emailVerifiedAt) {
+      throw new BadRequestException(
+        'Contact phone is only for members who signed in with email (abroad)',
+      );
+    }
+    if (user.phoneVerifiedAt && user.phoneReviewStatus === null) {
+      throw new BadRequestException(
+        'This account already has a verified Bangladesh mobile number',
+      );
+    }
+
+    let phone: string;
+    try {
+      phone = normalizeMemberContactMobile(rawPhone).phone;
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Invalid mobile number',
+      );
+    }
+
+    if (user.phone === phone && user.phoneReviewStatus === MediaReviewStatus.pending) {
+      return {
+        phone: user.phone,
+        phoneVerifiedAt: user.phoneVerifiedAt?.toISOString() ?? null,
+        phoneReviewStatus: user.phoneReviewStatus,
+      };
+    }
+
+    const clash = await this.prisma.user.findFirst({
+      where: { phone, id: { not: userId }, isActive: true },
+      select: { id: true },
+    });
+    if (clash) {
+      throw new ConflictException(
+        'This mobile number is already used by another account',
+      );
+    }
+
+    const wasApproved =
+      user.phoneReviewStatus === MediaReviewStatus.approved;
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        phone,
+        phoneVerifiedAt: null,
+        phoneReviewStatus: MediaReviewStatus.pending,
+      },
+      select: {
+        phone: true,
+        phoneVerifiedAt: true,
+        phoneReviewStatus: true,
+        profile: {
+          select: {
+            id: true,
+            profileCode: true,
+            profileBiodataReviewStatus: true,
+          },
+        },
+      },
+    });
+
+    // Changing an approved contact phone pauses full verification until re-approved.
+    if (wasApproved && user.profile?.isVerified) {
+      await this.prisma.profile.update({
+        where: { id: user.profile.id },
+        data: { isVerified: false, verifiedOnBehalf: false },
+      });
+    }
+
+    this.clearAuthProfileCaches(userId);
+    this.clearMediaSummaryCache(userId);
+    // Standalone phone alert only for edits after biodata is already approved.
+    // New submissions review the phone inside the main verification queue.
+    if (
+      updated.profile &&
+      updated.profile.profileBiodataReviewStatus === MediaReviewStatus.approved
+    ) {
+      void this.staffNotifications.notifyForeignPhoneSubmission({
+        profileId: updated.profile.id,
+        profileCode: updated.profile.profileCode,
+      });
+    }
+    return {
+      phone: updated.phone,
+      phoneVerifiedAt: updated.phoneVerifiedAt?.toISOString() ?? null,
+      phoneReviewStatus: updated.phoneReviewStatus,
+    };
+  }
+
+  async setIdentityDocumentKind(
+    userId: string,
+    kind: 'nid' | 'passport',
+  ) {
+    const profile = await this.ensureProfile(userId);
+    if (profile.nidVerifiedAt || profile.creatorNidVerifiedAt) {
+      throw new BadRequestException(
+        'Identity document type cannot be changed after ID verification',
+      );
+    }
+
+    // Passport is only for email (abroad) members. Local Bangladesh mobile
+    // members keep the live NID front+back flow unchanged.
+    if (kind === 'passport') {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { emailVerifiedAt: true },
+      });
+      if (!user?.emailVerifiedAt) {
+        throw new BadRequestException(
+          'Passport upload is only available for members who signed in with email (abroad). Bangladesh members use NID front and back.',
+        );
+      }
+    }
+
+    const nextKind =
+      kind === 'passport'
+        ? IdentityDocumentKind.passport
+        : IdentityDocumentKind.nid;
+
+    if (profile.identityDocumentKind === nextKind) {
+      return {
+        identityDocumentKind: profile.identityDocumentKind,
+      };
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.profile.update({
+        where: { id: profile.id },
+        data: {
+          identityDocumentKind: nextKind,
+          profileBiodataReviewStatus:
+            profile.profileBiodataReviewStatus === MediaReviewStatus.pending
+              ? MediaReviewStatus.pending
+              : profile.profileBiodataReviewStatus,
+        },
+      });
+
+      if (nextKind === IdentityDocumentKind.passport) {
+        await tx.nidDocument.deleteMany({
+          where: {
+            profileId: profile.id,
+            side: NidDocumentSide.back,
+          },
+        });
+      }
+    });
+
+    this.clearAuthProfileCaches(userId);
+    this.clearMediaSummaryCache(userId);
+    return { identityDocumentKind: nextKind };
   }
 
   async setCreationIntent(userId: string, dto: SetCreationIntentDto) {
@@ -963,7 +1174,7 @@ export class ProfilesService {
   }
 
   private calculateCompletion(
-    profile: CompletionProfile,
+    profile: CompletionProfileInput,
   ): { completionPercent: number; completionMissing: string[] } {
     const currentIsBangladesh = isBangladeshAddress(profile.currentCountry);
     const permanentIsBangladesh = profile.permanentSameAsCurrent
@@ -1068,16 +1279,38 @@ export class ProfilesService {
       },
     ];
 
+    const passport = profile.identityDocumentKind === 'passport';
     if (onBehalf) {
       checks.push(
         { key: 'creatorNidFront', filled: hasNidSide('front', 'creator') },
-        { key: 'creatorNidBack', filled: hasNidSide('back', 'creator') },
       );
+      if (!passport) {
+        checks.push({
+          key: 'creatorNidBack',
+          filled: hasNidSide('back', 'creator'),
+        });
+      }
     } else {
-      checks.push(
-        { key: 'nidFront', filled: hasNidSide('front', 'member') },
-        { key: 'nidBack', filled: hasNidSide('back', 'member') },
-      );
+      checks.push({
+        key: passport ? 'passportCopy' : 'nidFront',
+        filled: hasNidSide('front', 'member'),
+      });
+      if (!passport) {
+        checks.push({
+          key: 'nidBack',
+          filled: hasNidSide('back', 'member'),
+        });
+      }
+    }
+
+    const abroadEmail =
+      !!profile.user?.emailVerifiedAt &&
+      (profile.user.phoneReviewStatus != null || !profile.user.phoneVerifiedAt);
+    if (abroadEmail) {
+      checks.push({
+        key: 'foreignPhone',
+        filled: Boolean(profile.user?.phone),
+      });
     }
 
     if (isIslamReligion(profile.religion)) {

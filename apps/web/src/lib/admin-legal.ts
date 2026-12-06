@@ -1,7 +1,10 @@
-import { EASYMATCH_API_URL } from "@easymatch/shared";
 import type { TermsSection } from "@easymatch/shared";
+import { getApiBaseUrl } from "@/lib/api-base-url";
+import { apiFetch, readJsonResponse } from "@/lib/parse-response";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
 
 export type AdminTermsSchedule = {
   scheduledPublishAt: string;
@@ -55,20 +58,6 @@ export type TermsPreview = {
   isDraftPreview?: boolean;
 };
 
-async function parseResponse<T>(res: Response): Promise<T> {
-  const data = (await res.json()) as T & {
-    message?: string | string[];
-    statusCode?: number;
-  };
-  if (!res.ok) {
-    const message = Array.isArray(data.message)
-      ? data.message.join(", ")
-      : data.message || "Request failed";
-    throw new Error(message);
-  }
-  return data;
-}
-
 function authHeaders(token: string) {
   return {
     Authorization: `Bearer ${token}`,
@@ -77,46 +66,46 @@ function authHeaders(token: string) {
 }
 
 export async function getAdminTermsState(token: string) {
-  const res = await fetch(`${API_URL}/admin/legal/terms`, {
+  const res = await apiFetch(`${apiUrl()}/admin/legal/terms`, {
     headers: authHeaders(token),
   });
-  return parseResponse<AdminTermsState>(res);
+  return readJsonResponse<AdminTermsState>(res);
 }
 
 export async function getAdminTermsPreview(token: string, locale: string) {
-  const res = await fetch(
-    `${API_URL}/admin/legal/terms/preview?locale=${encodeURIComponent(locale)}`,
+  const res = await apiFetch(
+    `${apiUrl()}/admin/legal/terms/preview?locale=${encodeURIComponent(locale)}`,
     { headers: authHeaders(token) },
   );
-  return parseResponse<TermsPreview>(res);
+  return readJsonResponse<TermsPreview>(res);
 }
 
 export async function getAdminTermsAuditLog(token: string) {
-  const res = await fetch(`${API_URL}/admin/legal/terms/audit-log`, {
+  const res = await apiFetch(`${apiUrl()}/admin/legal/terms/audit-log`, {
     headers: authHeaders(token),
   });
-  return parseResponse<TermsAuditEntry[]>(res);
+  return readJsonResponse<TermsAuditEntry[]>(res);
 }
 
 export async function saveAdminTermsDraft(
   token: string,
   data: AdminTermsState["draft"],
 ) {
-  const res = await fetch(`${API_URL}/admin/legal/terms`, {
+  const res = await apiFetch(`${apiUrl()}/admin/legal/terms`, {
     method: "PUT",
     headers: authHeaders(token),
     body: JSON.stringify(data),
   });
-  return parseResponse<AdminTermsState>(res);
+  return readJsonResponse<AdminTermsState>(res);
 }
 
 export async function publishAdminTerms(token: string, version?: string) {
-  const res = await fetch(`${API_URL}/admin/legal/terms/publish`, {
+  const res = await apiFetch(`${apiUrl()}/admin/legal/terms/publish`, {
     method: "POST",
     headers: authHeaders(token),
     body: JSON.stringify(version ? { version } : {}),
   });
-  return parseResponse<{
+  return readJsonResponse<{
     published: boolean;
     version: string;
     publishedAt: string;
@@ -127,28 +116,28 @@ export async function scheduleAdminTermsPublish(
   token: string,
   scheduledPublishAt: string,
 ) {
-  const res = await fetch(`${API_URL}/admin/legal/terms/schedule`, {
+  const res = await apiFetch(`${apiUrl()}/admin/legal/terms/schedule`, {
     method: "POST",
     headers: authHeaders(token),
     body: JSON.stringify({ scheduledPublishAt }),
   });
-  return parseResponse<AdminTermsState>(res);
+  return readJsonResponse<AdminTermsState>(res);
 }
 
 export async function cancelAdminTermsSchedule(token: string) {
-  const res = await fetch(`${API_URL}/admin/legal/terms/cancel-schedule`, {
+  const res = await apiFetch(`${apiUrl()}/admin/legal/terms/cancel-schedule`, {
     method: "POST",
     headers: authHeaders(token),
   });
-  return parseResponse<AdminTermsState>(res);
+  return readJsonResponse<AdminTermsState>(res);
 }
 
 export async function discardAdminTermsDraft(token: string) {
-  const res = await fetch(`${API_URL}/admin/legal/terms/discard-draft`, {
+  const res = await apiFetch(`${apiUrl()}/admin/legal/terms/discard-draft`, {
     method: "POST",
     headers: authHeaders(token),
   });
-  return parseResponse<AdminTermsState>(res);
+  return readJsonResponse<AdminTermsState>(res);
 }
 
 export function formatAdminActor(

@@ -99,7 +99,7 @@ export async function verifyOtp(
     redirectPath: string | null;
     user: {
       id: string;
-      phone: string;
+      phone: string | null;
       email: string | null;
       role: string;
       phoneVerifiedAt: string | null;
@@ -112,8 +112,67 @@ export async function verifyOtp(
   }));
 }
 
+export async function sendEmailOtp(
+  email: string,
+  options: {
+    purpose?: AuthOtpPurpose;
+    outsideBangladeshConfirmed?: boolean;
+  } = {},
+) {
+  const purpose = options.purpose ?? "member";
+  return parseResponse<{
+    message: string;
+    email: string;
+    expiresInSeconds: number;
+    devOtp?: string;
+  }>(
+    await apiFetch(`${clientApiUrl()}/auth/email-otp/send`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        purpose,
+        ...(purpose === "member" &&
+        options.outsideBangladeshConfirmed === true
+          ? { outsideBangladeshConfirmed: true }
+          : {}),
+      }),
+    }),
+  );
+}
+
+export async function verifyEmailOtp(
+  email: string,
+  code: string,
+  rememberDevice = true,
+  purpose: AuthOtpPurpose = "member",
+) {
+  return parseResponse<{
+    accessToken: string;
+    tokenType: string;
+    isNewUser: boolean;
+    deviceToken: string | null;
+    deviceExpiresInDays: number | null;
+    redirectPath: string | null;
+    user: {
+      id: string;
+      phone: string | null;
+      email: string | null;
+      role: string;
+      phoneVerifiedAt: string | null;
+      subscription: { plan: string; isActive: boolean } | null;
+    };
+  }>(
+    await apiFetch(`${clientApiUrl()}/auth/email-otp/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, code, rememberDevice, purpose }),
+    }),
+  );
+}
+
 export async function restoreDeviceSession(
-  phone: string,
+  identity: { phone?: string; email?: string },
   deviceToken: string,
   purpose: AuthOtpPurpose = "member",
 ) {
@@ -126,7 +185,7 @@ export async function restoreDeviceSession(
     redirectPath: string | null;
     user: {
       id: string;
-      phone: string;
+      phone: string | null;
       email: string | null;
       role: string;
       phoneVerifiedAt: string | null;
@@ -135,7 +194,12 @@ export async function restoreDeviceSession(
   }>(await apiFetch(`${clientApiUrl()}/auth/device/restore`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ phone, deviceToken, purpose }),
+    body: JSON.stringify({
+      phone: identity.phone,
+      email: identity.email,
+      deviceToken,
+      purpose,
+    }),
   }));
 }
 
@@ -266,6 +330,7 @@ export type ProfileEditorBootstrap = {
   currentTermsVersion: string;
   termsDeclinedAt: string | null;
   phone?: string | null;
+  email?: string | null;
   completionPercent?: number;
   completionMissing?: string[];
   profile: Profile | StaffProfile | null;

@@ -35,7 +35,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { RoleAssignmentService } from './role-assignment.service';
 import { SubscriptionAccessService } from '../subscriptions/subscription-access.service';
-import { hasVerificationRejections } from '../verification/verification-status';
+import { MediaReviewStatus } from '@prisma/client';
+import {
+  hasVerificationRejections,
+  isAbroadPhonePending,
+} from '../verification/verification-status';
 import type { ProfileVerificationPayload } from '../verification/verification-status';
 import { SMS_PROVIDER } from './sms/sms.provider';
 import type { SmsProvider } from './sms/sms.provider';
@@ -44,9 +48,17 @@ import type { AuthUser } from './decorators/current-user.decorator';
 import { AuthUserCacheService } from './auth-user-cache.service';
 import { MemberCacheWarmupService } from '../discovery/member-cache-warmup.service';
 import { PushNotificationService } from '../push/push-notification.service';
+import { EmailService } from '../staff/email.service';
+import { isEmailRegistrationCountryAllowed } from './request-country';
+import type { Request } from 'express';
 
 const OTP_KEY_PREFIX = 'otp:';
+const OTP_EMAIL_KEY_PREFIX = 'otp:email:';
 const OTP_RATE_KEY_PREFIX = 'otp:rate:';
+const OTP_EMAIL_RATE_KEY_PREFIX = 'otp:rate:email:';
+
+const EMAIL_OTP_BD_BLOCK_MESSAGE =
+  'New email registration is only for members currently outside Bangladesh. Existing email members can sign in without this confirmation. If you are new and in Bangladesh, use a Bangladesh mobile number instead.';
 
 function readEnv(config: ConfigService, key: string): string {
   return (config.get<string>(key) ?? process.env[key] ?? '').trim();
@@ -71,6 +83,7 @@ const memberProfileRedirectSelect = {
   pausedAt: true,
   profileBiodataReviewStatus: true,
   creationMode: true,
+  identityDocumentKind: true,
   nidVerifiedAt: true,
   creatorNidVerifiedAt: true,
   photos: { select: { type: true, status: true } },
@@ -149,6 +162,7 @@ export class AuthService {
     private readonly memberCacheWarmup: MemberCacheWarmupService,
     @Inject(SMS_PROVIDER) private readonly sms: SmsProvider,
     private readonly pushNotifications: PushNotificationService,
+    private readonly emailService: EmailService,
   ) {
     this.otpTtlSeconds = this.config.get<number>('OTP_TTL_SECONDS', 300);
     this.otpRateLimit = this.config.get<number>('OTP_RATE_LIMIT', 3);
@@ -306,16 +320,217 @@ export class AuthService {
     return { ...response, redirectPath };
   }
 
+  /**
+   * Email OTP:
+   * - member: abroad members (attestation + optional BD IP block for new accounts)
+   * - staff: only emails listed in SUPER_ADMIN_EMAILS / VERIFICATION_OFFICER_EMAILS /
+   *   MARRIAGE_CONSULTANT_EMAILS
+   */
+  async sendEmailOtp(
+    rawEmail: string,
+    options: {
+      purpose?: AuthOtpPurpose;
+      outsideBangladeshConfirmed: boolean;
+      request?: Request;
+    },
+  ) {
+    if (!isValidEmail(rawEmail)) {
+      throw new BadRequestException('Enter a valid email address');
+    }
+
+    const purpose = options.purpose ?? 'member';
+    const email = normalizeEmail(rawEmail);
+    const staffAllowlisted = this.roleAssignment.isAllowlistedStaffEmail(email);
+
+    if (purpose === 'staff') {
+      if (!staffAllowlisted) {
+        throw new UnauthorizedException(
+          'This email is not authorized for staff sign-in',
+        );
+      }
+    } else {
+      if (staffAllowlisted) {
+        throw new UnauthorizedException(
+          'Please use the Staff tab to sign in with this email',
+        );
+      }
+
+      const existing = await this.prisma.user.findUnique({
+        where: { email },
+        select: { id: true, isActive: true, role: true },
+      });
+      const isExistingActiveMember =
+        !!existing && existing.isActive && !isStaffRole(existing.role);
+
+      // Existing email members may sign in from Bangladesh without attestation.
+      // New registrations require outside-BD confirmation + a non-BD country signal.
+      if (!isExistingActiveMember) {
+        this.assertNewEmailRegistrationAllowed(
+          options.outsideBangladeshConfirmed,
+          options.request,
+        );
+      }
+    }
+
+    await this.enforceRateLimit(email, OTP_EMAIL_RATE_KEY_PREFIX);
+
+    const code = this.generateOtp();
+    const otpKey = `${OTP_EMAIL_KEY_PREFIX}${email}`;
+    await this.redis.set(otpKey, code, this.otpTtlSeconds);
+
+    try {
+      const delivered = await this.emailService.sendOrThrow({
+        to: [email],
+        subject: 'EasymatchBD sign-in code',
+        text: `Your EasymatchBD verification code is ${code}. It expires in ${Math.round(this.otpTtlSeconds / 60)} minutes.\n\nIf you did not request this, you can ignore this email.`,
+        html: `<p>Your EasymatchBD verification code is <strong style="font-size:1.25rem;letter-spacing:0.08em">${code}</strong>.</p><p>It expires in ${Math.round(this.otpTtlSeconds / 60)} minutes.</p><p>If you did not request this, you can ignore this email.</p>`,
+      });
+
+      const response: Record<string, unknown> = {
+        message: 'OTP sent successfully',
+        email,
+        expiresInSeconds: this.otpTtlSeconds,
+      };
+
+      if (this.exposeOtpInResponse || delivered.mode === 'console') {
+        response.devOtp = code;
+      }
+
+      return response;
+    } catch (err) {
+      await this.redis.del(otpKey);
+      this.logger.warn(
+        `Email OTP send failed for ${email}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      throw new HttpException(
+        'Could not send the verification email. Please try again.',
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+  }
+
+  async verifyEmailOtp(
+    rawEmail: string,
+    code: string,
+    rememberDevice = true,
+    purpose: AuthOtpPurpose = 'member',
+    request?: Request,
+  ) {
+    if (!isValidEmail(rawEmail)) {
+      throw new BadRequestException('Enter a valid email address');
+    }
+
+    const email = normalizeEmail(rawEmail);
+    const assignedRole = this.roleAssignment.resolveRoleForEmail(email);
+    const staffAllowlisted = Boolean(assignedRole);
+
+    if (purpose === 'staff' && !staffAllowlisted) {
+      throw new UnauthorizedException(
+        'This email is not authorized for staff sign-in',
+      );
+    }
+
+    if (purpose === 'member' && staffAllowlisted) {
+      throw new UnauthorizedException(
+        'Please use the Staff tab to sign in with this email',
+      );
+    }
+
+    const now = new Date();
+    const existing = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, isActive: true, role: true },
+    });
+
+    const isNewUser =
+      !existing || (!existing.isActive && !isStaffRole(existing.role));
+
+    // Block BD / unknown-country account creation even if send was bypassed.
+    if (purpose === 'member' && isNewUser) {
+      this.assertNewEmailRegistrationAllowed(true, request);
+    }
+
+    const storedCode = await this.redis.getDel(`${OTP_EMAIL_KEY_PREFIX}${email}`);
+    if (!storedCode || storedCode !== code) {
+      throw new UnauthorizedException('Invalid or expired OTP');
+    }
+
+    if (existing && !existing.isActive && !isStaffRole(existing.role)) {
+      await this.prisma.user.update({
+        where: { id: existing.id },
+        data: RELEASED_MEMBER_IDENTITY,
+      });
+      this.authUserCache.invalidate(existing.id);
+    }
+
+    const user = await this.prisma.user.upsert({
+      where: { email },
+      create: {
+        email,
+        emailVerifiedAt: now,
+        lastLoginAt: now,
+        role: assignedRole ?? 'individual',
+        isActive: true,
+        subscription: { create: { plan: 'free' } },
+      },
+      update: {
+        emailVerifiedAt: now,
+        lastLoginAt: now,
+        ...(assignedRole ? { role: assignedRole } : {}),
+        ...(purpose === 'staff' && staffAllowlisted ? { isActive: true } : {}),
+      },
+      include: verifyOtpUserInclude,
+    });
+
+    if (!user.isActive) {
+      throw new UnauthorizedException('Account is inactive or not found');
+    }
+
+    if (purpose === 'staff' && !isStaffRole(user.role)) {
+      throw new UnauthorizedException(
+        'This email is not authorized for staff sign-in',
+      );
+    }
+
+    if (purpose === 'member' && isStaffRole(user.role)) {
+      throw new UnauthorizedException(
+        'Please use the Staff tab to sign in with this email',
+      );
+    }
+
+    const [response, redirectPath] = await Promise.all([
+      this.buildAuthResponse(user, isNewUser, rememberDevice),
+      isStaffRole(user.role)
+        ? Promise.resolve(this.resolveStaffRedirectPath(user.role))
+        : this.resolveMemberRedirectPathForLoadedUser(user),
+    ]);
+
+    await this.primePostLoginCaches(user);
+
+    return { ...response, redirectPath };
+  }
+
   async restoreDeviceSession(
-    rawPhone: string,
+    rawPhone: string | null | undefined,
     deviceToken: string,
     purpose: AuthOtpPurpose = 'member',
+    rawEmail?: string | null,
   ) {
-    if (!isValidBangladeshPhone(rawPhone)) {
+    const hasPhone = Boolean(rawPhone?.trim());
+    const hasEmail = Boolean(rawEmail?.trim());
+    if (hasPhone === hasEmail) {
+      throw new BadRequestException('Provide either phone or email');
+    }
+
+    if (hasEmail) {
+      return this.restoreEmailDeviceSession(rawEmail!, deviceToken, purpose);
+    }
+
+    if (!isValidBangladeshPhone(rawPhone!)) {
       throw new BadRequestException('Invalid phone number');
     }
 
-    const phone = normalizeBangladeshPhone(rawPhone);
+    const phone = normalizeBangladeshPhone(rawPhone!);
     const staffAllowlisted = this.roleAssignment.isAllowlistedStaffPhone(phone);
 
     if (purpose === 'staff' && !staffAllowlisted) {
@@ -372,6 +587,87 @@ export class AuthService {
     const [response, redirectPath] = await Promise.all([
       this.buildAuthResponse(user, false, true, deviceToken),
       isStaffRole(user.role)
+        ? Promise.resolve(this.resolveStaffRedirectPath(user.role))
+        : this.resolveMemberRedirectPath(user.id, user.role),
+    ]);
+
+    return { ...response, redirectPath };
+  }
+
+  private async restoreEmailDeviceSession(
+    rawEmail: string,
+    deviceToken: string,
+    purpose: AuthOtpPurpose = 'member',
+  ) {
+    if (!isValidEmail(rawEmail)) {
+      throw new BadRequestException('Enter a valid email address');
+    }
+    const email = normalizeEmail(rawEmail);
+    const staffAllowlisted = this.roleAssignment.isAllowlistedStaffEmail(email);
+
+    if (purpose === 'staff' && !staffAllowlisted) {
+      throw new UnauthorizedException(
+        'This email is not authorized for staff sign-in',
+      );
+    }
+    if (purpose === 'member' && staffAllowlisted) {
+      throw new UnauthorizedException(
+        'Please use the Staff tab to sign in with this email',
+      );
+    }
+
+    const stored = await this.readTrustedDevice(deviceToken);
+    if (
+      !stored ||
+      stored.email !== email ||
+      stored.purpose !== purpose ||
+      stored.phone
+    ) {
+      throw new UnauthorizedException('Invalid or expired device session');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: stored.userId },
+      include: {
+        subscription: { select: { plan: true, isActive: true, endsAt: true } },
+      },
+    });
+
+    if (!user || user.email !== email) {
+      await this.revokeTrustedDevice(deviceToken);
+      throw new UnauthorizedException('Invalid or expired device session');
+    }
+
+    if (!user.isActive) {
+      if (purpose === 'staff' && staffAllowlisted) {
+        await this.prisma.user.update({
+          where: { id: user.id },
+          data: { isActive: true },
+        });
+      } else {
+        await this.revokeTrustedDevice(deviceToken);
+        throw new UnauthorizedException('Invalid or expired device session');
+      }
+    }
+
+    if (purpose === 'staff' && !isStaffRole(user.role) && !staffAllowlisted) {
+      await this.revokeTrustedDevice(deviceToken);
+      throw new UnauthorizedException('Invalid or expired device session');
+    }
+    if (purpose === 'member' && isStaffRole(user.role)) {
+      await this.revokeTrustedDevice(deviceToken);
+      throw new UnauthorizedException('Invalid or expired device session');
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+    await this.touchTrustedDevice(deviceToken);
+
+    const [response, redirectPath] = await Promise.all([
+      this.buildAuthResponse(user, false, true, deviceToken),
+      isStaffRole(user.role) || purpose === 'staff'
         ? Promise.resolve(this.resolveStaffRedirectPath(user.role))
         : this.resolveMemberRedirectPath(user.id, user.role),
     ]);
@@ -484,15 +780,15 @@ export class AuthService {
     let deviceToken: string | null = null;
     let deviceExpiresInDays: number | null = null;
 
-    if (rememberDevice && user.phone) {
+    if (rememberDevice && (user.phone || user.email)) {
       if (existingDeviceToken) {
         deviceToken = existingDeviceToken;
       } else {
-        deviceToken = await this.issueTrustedDevice(
-          user.id,
-          user.phone,
-          isStaffRole(user.role) ? 'staff' : 'member',
-        );
+        deviceToken = await this.issueTrustedDevice(user.id, {
+          phone: user.phone,
+          email: user.email,
+          purpose: isStaffRole(user.role) ? 'staff' : 'member',
+        });
       }
       deviceExpiresInDays = this.trustedDeviceDays;
     }
@@ -675,6 +971,9 @@ export class AuthService {
       select: {
         phone: true,
         email: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        phoneReviewStatus: true,
         termsAcceptedAt: true,
         termsVersion: true,
         subscription: { select: { plan: true, isActive: true, endsAt: true } },
@@ -703,6 +1002,12 @@ export class AuthService {
           currentTermsVersion,
         );
 
+    const abroadUser = {
+      emailVerifiedAt: user.emailVerifiedAt,
+      phoneVerifiedAt: user.phoneVerifiedAt,
+      phoneReviewStatus: user.phoneReviewStatus,
+      phone: user.phone,
+    };
     const redirectPath = staff
       ? this.resolveStaffRedirectPath(role)
       : this.computeMemberRedirectPath({
@@ -711,8 +1016,9 @@ export class AuthService {
           completionMissing: completion.completionMissing,
           isVerified: user.profile?.isVerified ?? false,
           hasVerificationRejections: user.profile
-            ? hasVerificationRejections(user.profile)
+            ? hasVerificationRejections({ ...user.profile, user: abroadUser })
             : false,
+          abroadPhonePending: isAbroadPhonePending(abroadUser),
         });
 
     return {
@@ -792,6 +1098,7 @@ export class AuthService {
     completionMissing: string[];
     isVerified: boolean;
     hasVerificationRejections: boolean;
+    abroadPhonePending?: boolean;
   }): string {
     if (!input.termsAccepted) {
       return '/profile';
@@ -805,7 +1112,7 @@ export class AuthService {
     if (input.isVerified) {
       return '/home';
     }
-    if (input.hasVerificationRejections) {
+    if (input.hasVerificationRejections || input.abroadPhonePending) {
       return '/profile';
     }
     return '/discovery';
@@ -826,6 +1133,10 @@ export class AuthService {
 
   private async resolveMemberRedirectPathForLoadedUser(user: {
     id: string;
+    phone?: string | null;
+    emailVerifiedAt?: Date | null;
+    phoneVerifiedAt?: Date | null;
+    phoneReviewStatus?: MediaReviewStatus | null;
     termsAcceptedAt: Date | null;
     termsVersion: string | null;
     termsDeclinedAt?: Date | null;
@@ -848,14 +1159,21 @@ export class AuthService {
       currentTermsVersion,
     });
 
+    const abroadUser = {
+      emailVerifiedAt: user.emailVerifiedAt,
+      phoneVerifiedAt: user.phoneVerifiedAt,
+      phoneReviewStatus: user.phoneReviewStatus,
+      phone: user.phone,
+    };
     return this.computeMemberRedirectPath({
       termsAccepted: termsState.termsAccepted,
       completionPercent: completion.completionPercent,
       completionMissing: completion.completionMissing,
       isVerified: user.profile?.isVerified ?? false,
       hasVerificationRejections: user.profile
-        ? hasVerificationRejections(user.profile)
+        ? hasVerificationRejections({ ...user.profile, user: abroadUser })
         : false,
+      abroadPhonePending: isAbroadPhonePending(abroadUser),
     });
   }
 
@@ -874,6 +1192,10 @@ export class AuthService {
           termsAcceptedAt: true,
           termsVersion: true,
           termsDeclinedAt: true,
+          emailVerifiedAt: true,
+          phoneVerifiedAt: true,
+          phoneReviewStatus: true,
+          phone: true,
         },
       }),
       this.legalService.getCurrentVersion(),
@@ -897,14 +1219,21 @@ export class AuthService {
       currentTermsVersion,
     });
 
+    const abroadUser = {
+      emailVerifiedAt: user.emailVerifiedAt,
+      phoneVerifiedAt: user.phoneVerifiedAt,
+      phoneReviewStatus: user.phoneReviewStatus,
+      phone: user.phone,
+    };
     return this.computeMemberRedirectPath({
       termsAccepted: termsState.termsAccepted,
       completionPercent: completion.completionPercent,
       completionMissing: completion.completionMissing,
       isVerified: profile?.isVerified ?? false,
       hasVerificationRejections: profile
-        ? hasVerificationRejections(profile)
+        ? hasVerificationRejections({ ...profile, user: abroadUser })
         : false,
+      abroadPhonePending: isAbroadPhonePending(abroadUser),
     });
   }
 
@@ -1157,6 +1486,7 @@ export class AuthService {
         currentTermsVersion,
         termsDeclinedAt: termsState.termsDeclinedAt?.toISOString() ?? null,
         phone: authUser.phone,
+        email: authUser.email,
         profile: null,
         dropdowns: null,
         verificationFeedback: null,
@@ -1176,6 +1506,7 @@ export class AuthService {
       currentTermsVersion,
       termsDeclinedAt: termsState.termsDeclinedAt?.toISOString() ?? null,
       phone: authUser.phone,
+      email: authUser.email,
       creationMode: memberProfile?.creationMode ?? null,
       onBehalfRelation: memberProfile?.onBehalfRelation ?? null,
       profile,
@@ -1268,8 +1599,11 @@ export class AuthService {
     return { declined: true, termsDeclinedAt: now.toISOString() };
   }
 
-  private async enforceRateLimit(phone: string) {
-    const rateKey = `${OTP_RATE_KEY_PREFIX}${phone}`;
+  private async enforceRateLimit(
+    key: string,
+    prefix: string = OTP_RATE_KEY_PREFIX,
+  ) {
+    const rateKey = `${prefix}${key}`;
     const attempts = await this.redis.incr(rateKey);
 
     if (attempts === 1) {
@@ -1281,6 +1615,26 @@ export class AuthService {
         'Too many OTP requests. Please try again later.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
+  }
+
+  private assertNewEmailRegistrationAllowed(
+    outsideBangladeshConfirmed: boolean,
+    request?: Request,
+  ) {
+    if (!outsideBangladeshConfirmed) {
+      throw new BadRequestException(EMAIL_OTP_BD_BLOCK_MESSAGE);
+    }
+
+    const allowUnknownCountry = isTruthyEnv(
+      readEnv(this.config, 'EMAIL_OTP_ALLOW_UNKNOWN_COUNTRY'),
+    );
+    if (
+      !isEmailRegistrationCountryAllowed(request, {
+        allowUnknownCountry,
+      })
+    ) {
+      throw new BadRequestException(EMAIL_OTP_BD_BLOCK_MESSAGE);
     }
   }
 
@@ -1302,11 +1656,19 @@ export class AuthService {
 
   private async issueTrustedDevice(
     userId: string,
-    phone: string,
-    purpose: AuthOtpPurpose,
+    identity: {
+      phone: string | null;
+      email: string | null;
+      purpose: AuthOtpPurpose;
+    },
   ): Promise<string> {
     const token = randomBytes(32).toString('hex');
-    const payload = JSON.stringify({ userId, phone, purpose });
+    const payload = JSON.stringify({
+      userId,
+      phone: identity.phone,
+      email: identity.email,
+      purpose: identity.purpose,
+    });
     await this.redis.set(
       this.deviceRedisKey(this.hashDeviceToken(token)),
       payload,
@@ -1315,22 +1677,30 @@ export class AuthService {
     return token;
   }
 
-  private async readTrustedDevice(
-    token: string,
-  ): Promise<{ userId: string; phone: string; purpose: AuthOtpPurpose } | null> {
+  private async readTrustedDevice(token: string): Promise<{
+    userId: string;
+    phone: string | null;
+    email: string | null;
+    purpose: AuthOtpPurpose;
+  } | null> {
     const raw = await this.redis.get(this.deviceRedisKey(this.hashDeviceToken(token)));
     if (!raw) return null;
 
     try {
       const parsed = JSON.parse(raw) as {
         userId?: string;
-        phone?: string;
+        phone?: string | null;
+        email?: string | null;
         purpose?: AuthOtpPurpose;
       };
-      if (!parsed.userId || !parsed.phone || !parsed.purpose) return null;
+      if (!parsed.userId || !parsed.purpose) return null;
+      const phone = parsed.phone ?? null;
+      const email = parsed.email ?? null;
+      if (!phone && !email) return null;
       return {
         userId: parsed.userId,
-        phone: parsed.phone,
+        phone,
+        email,
         purpose: parsed.purpose,
       };
     } catch {

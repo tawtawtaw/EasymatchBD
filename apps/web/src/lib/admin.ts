@@ -1,11 +1,14 @@
 import {
-  EASYMATCH_API_URL,
   canAccessAdminProfiles,
   isSuperAdminRole as isSuperAdminRoleShared,
   type MarketingBannerConfig,
 } from "@easymatch/shared";
+import { getApiBaseUrl } from "@/lib/api-base-url";
+import { apiFetch } from "@/lib/parse-response";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
 
 export type DropdownOption = {
   id: string;
@@ -66,7 +69,7 @@ export function canViewAdminProfiles(role: string) {
 }
 
 export async function getDropdownCategories(token: string) {
-  const res = await fetch(`${API_URL}/admin/dropdowns/categories`, {
+  const res = await apiFetch(`${apiUrl()}/admin/dropdowns/categories`, {
     headers: authHeaders(token),
   });
   return parseResponse<DropdownCategoryItem[]>(res);
@@ -74,7 +77,7 @@ export async function getDropdownCategories(token: string) {
 
 export async function getAdminDropdownOptions(token: string, category?: string) {
   const query = category ? `?category=${encodeURIComponent(category)}` : "";
-  const res = await fetch(`${API_URL}/admin/dropdowns${query}`, {
+  const res = await apiFetch(`${apiUrl()}/admin/dropdowns${query}`, {
     headers: authHeaders(token),
   });
   return parseResponse<DropdownOption[]>(res);
@@ -90,7 +93,7 @@ export async function createDropdownOption(
     sortOrder?: number;
   },
 ) {
-  const res = await fetch(`${API_URL}/admin/dropdowns`, {
+  const res = await apiFetch(`${apiUrl()}/admin/dropdowns`, {
     method: "POST",
     headers: authHeaders(token),
     body: JSON.stringify(data),
@@ -108,7 +111,7 @@ export async function updateDropdownOption(
     isActive?: boolean;
   },
 ) {
-  const res = await fetch(`${API_URL}/admin/dropdowns/${id}`, {
+  const res = await apiFetch(`${apiUrl()}/admin/dropdowns/${id}`, {
     method: "PUT",
     headers: authHeaders(token),
     body: JSON.stringify(data),
@@ -117,7 +120,7 @@ export async function updateDropdownOption(
 }
 
 export async function deleteDropdownOption(token: string, id: string) {
-  const res = await fetch(`${API_URL}/admin/dropdowns/${id}`, {
+  const res = await apiFetch(`${apiUrl()}/admin/dropdowns/${id}`, {
     method: "DELETE",
     headers: authHeaders(token),
   });
@@ -134,7 +137,7 @@ export type PrivacyFieldConfig = {
 };
 
 export async function getAdminPrivacyFields(token: string) {
-  const res = await fetch(`${API_URL}/admin/privacy-fields`, {
+  const res = await apiFetch(`${apiUrl()}/admin/privacy-fields`, {
     headers: authHeaders(token),
   });
   return parseResponse<PrivacyFieldConfig[]>(res);
@@ -144,7 +147,7 @@ export async function updateAdminPrivacyFields(
   token: string,
   fields: Pick<PrivacyFieldConfig, "fieldKey" | "isShareable" | "minPrivacyLevel">[],
 ) {
-  const res = await fetch(`${API_URL}/admin/privacy-fields`, {
+  const res = await apiFetch(`${apiUrl()}/admin/privacy-fields`, {
     method: "PUT",
     headers: authHeaders(token),
     body: JSON.stringify({ fields }),
@@ -173,7 +176,7 @@ export type MembershipTariffConfig = {
 };
 
 export async function getAdminMembershipTariffs(token: string) {
-  const res = await fetch(`${API_URL}/admin/membership-tariffs`, {
+  const res = await apiFetch(`${apiUrl()}/admin/membership-tariffs`, {
     headers: authHeaders(token),
   });
   return parseResponse<MembershipTariffConfig[]>(res);
@@ -199,7 +202,7 @@ export async function updateAdminMembershipTariffs(
     discountLabelBn?: string | null;
   }[],
 ) {
-  const res = await fetch(`${API_URL}/admin/membership-tariffs`, {
+  const res = await apiFetch(`${apiUrl()}/admin/membership-tariffs`, {
     method: "PUT",
     headers: authHeaders(token),
     body: JSON.stringify({ tariffs }),
@@ -222,7 +225,7 @@ export type ConsultantTariffConfig = {
 };
 
 export async function getAdminConsultantTariffs(token: string) {
-  const res = await fetch(`${API_URL}/admin/consultant-tariffs`, {
+  const res = await apiFetch(`${apiUrl()}/admin/consultant-tariffs`, {
     headers: authHeaders(token),
   });
   return parseResponse<ConsultantTariffConfig[]>(res);
@@ -242,7 +245,7 @@ export async function updateAdminConsultantTariffs(
     descriptionBn?: string | null;
   }[],
 ) {
-  const res = await fetch(`${API_URL}/admin/consultant-tariffs`, {
+  const res = await apiFetch(`${apiUrl()}/admin/consultant-tariffs`, {
     method: "PUT",
     headers: authHeaders(token),
     body: JSON.stringify({ tariffs }),
@@ -251,7 +254,7 @@ export async function updateAdminConsultantTariffs(
 }
 
 export async function getAdminMarketingBanner(token: string) {
-  const res = await fetch(`${API_URL}/admin/marketing-banner`, {
+  const res = await apiFetch(`${apiUrl()}/admin/marketing-banner`, {
     headers: authHeaders(token),
   });
   return parseResponse<MarketingBannerConfig>(res);
@@ -270,7 +273,7 @@ export async function updateAdminMarketingBanner(
     endsAt?: string | null;
   },
 ) {
-  const res = await fetch(`${API_URL}/admin/marketing-banner`, {
+  const res = await apiFetch(`${apiUrl()}/admin/marketing-banner`, {
     method: "PUT",
     headers: authHeaders(token),
     body: JSON.stringify(payload),
@@ -301,7 +304,7 @@ export type AdminAndroidAppReleaseStatus = {
 };
 
 export async function getAdminAppRelease(token: string) {
-  const res = await fetch(`${API_URL}/admin/app-release`, {
+  const res = await apiFetch(`${apiUrl()}/admin/app-release`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   return parseResponse<AdminAndroidAppReleaseStatus>(res);
@@ -315,7 +318,7 @@ export async function publishAdminAppRelease(
   body.append("versionCode", payload.versionCode);
   body.append("versionName", payload.versionName);
   body.append("file", payload.file);
-  const res = await fetch(`${API_URL}/admin/app-release`, {
+  const res = await apiFetch(`${apiUrl()}/admin/app-release`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body,

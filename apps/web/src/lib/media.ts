@@ -43,10 +43,12 @@ export type VerificationAlertType =
   | "photo_approved_gallery"
   | "photo_rejected_primary"
   | "photo_rejected_gallery"
+  | "phone_approved"
+  | "phone_rejected"
   | "profile_fully_verified";
 
 export type VerificationSummaryItem = {
-  category: "biodata" | "nid" | "photo";
+  category: "biodata" | "nid" | "photo" | "phone";
   labelKey: string;
   status: "not_submitted" | "pending" | "approved" | "rejected";
   needsAction: boolean;
@@ -68,9 +70,12 @@ export type VerificationFeedback = {
   isFullyVerified: boolean;
 };
 
+export type IdentityDocumentKind = "nid" | "passport";
+
 export type ProfileMedia = {
   creationMode: "self" | "on_behalf" | null;
   onBehalfRelation: string | null;
+  identityDocumentKind: IdentityDocumentKind;
   isVerified: boolean;
   verifiedOnBehalf: boolean;
   nidVerifiedAt: string | null;
@@ -81,6 +86,12 @@ export type ProfileMedia = {
   nidDocuments: NidDocument[];
   nidStatus: NidStatus;
   creatorNidStatus: NidStatus | null;
+  requiresForeignPhone: boolean;
+  /** True for email (abroad) members — they may choose NID or passport. */
+  allowsPassportIdentity: boolean;
+  contactPhone: string | null;
+  phoneReviewStatus: MediaReviewStatus | null;
+  phoneVerifiedAt: string | null;
   verificationFeedback: VerificationFeedback;
 };
 
@@ -269,6 +280,43 @@ export async function setPrimaryPhoto(token: string, photoId: string) {
   const photo = await parseResponse<ProfilePhoto>(res);
   invalidateProfileMediaCaches();
   return photo;
+}
+
+export async function setContactPhone(token: string, phone: string) {
+  const res = await fetch(`${apiUrl()}/profiles/me/contact-phone`, {
+    method: "PUT",
+    headers: {
+      ...authOnlyHeaders(token),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ phone }),
+  });
+  const result = await parseResponse<{
+    phone: string;
+    phoneVerifiedAt: string | null;
+    phoneReviewStatus: MediaReviewStatus | null;
+  }>(res);
+  invalidateProfileMediaCaches();
+  return result;
+}
+
+export async function setIdentityDocumentKind(
+  token: string,
+  kind: IdentityDocumentKind,
+) {
+  const res = await fetch(`${apiUrl()}/profiles/me/identity-document-kind`, {
+    method: "PUT",
+    headers: {
+      ...authOnlyHeaders(token),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ kind }),
+  });
+  const result = await parseResponse<{ identityDocumentKind: IdentityDocumentKind }>(
+    res,
+  );
+  invalidateProfileMediaCaches();
+  return result;
 }
 
 export async function uploadNidDocument(

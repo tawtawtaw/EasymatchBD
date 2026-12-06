@@ -410,6 +410,7 @@ export default function ProfilePage() {
   const [profilePausedAt, setProfilePausedAt] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [loginPhone, setLoginPhone] = useState<string | null>(null);
+  const [loginEmail, setLoginEmail] = useState<string | null>(null);
   const [staffBootstrap, setStaffBootstrap] = useState<{
     dropdowns: DropdownMap;
     profile: StaffProfile;
@@ -797,6 +798,7 @@ export default function ProfilePage() {
       .then((data) => {
         setUserRole(data.role);
         setLoginPhone(data.phone ?? null);
+        setLoginEmail(data.email ?? null);
         if (isStaffRole(data.role)) {
           setTermsAccepted(true);
           if (data.profile && data.dropdowns) {
@@ -1213,6 +1215,17 @@ export default function ProfilePage() {
                 <p className="text-sm font-medium text-zinc-700">
                   {t("profileCodeLabel", { code: profile.profileCode })}
                 </p>
+                {loginEmail ? (
+                  <p className="text-sm text-zinc-700">
+                    <span className="text-zinc-500">{t("loginEmailLabel")}: </span>
+                    <a
+                      href={`mailto:${loginEmail}`}
+                      className="font-medium text-zinc-800 hover:underline"
+                    >
+                      {loginEmail}
+                    </a>
+                  </p>
+                ) : null}
                 {loginPhone ? (
                   <p className="text-sm text-zinc-700">
                     <span className="text-zinc-500">{t("loginPhoneLabel")}: </span>

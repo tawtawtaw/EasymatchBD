@@ -298,12 +298,25 @@ export class ConnectionsService {
       throw new BadRequestException('You cannot express interest in yourself');
     }
 
-    const receiver = await this.prisma.user.findUnique({
-      where: { id: receiverId },
-      include: {
-        profile: { select: { isVerified: true, isPaused: true } },
-      },
-    });
+    const [sender, receiver] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: senderId },
+        include: {
+          profile: { select: { isVerified: true } },
+        },
+      }),
+      this.prisma.user.findUnique({
+        where: { id: receiverId },
+        include: {
+          profile: { select: { isVerified: true, isPaused: true } },
+        },
+      }),
+    ]);
+    if (!sender?.profile?.isVerified) {
+      throw new BadRequestException(
+        'Your profile must be fully verified before expressing interest',
+      );
+    }
     if (!receiver?.profile?.isVerified) {
       throw new BadRequestException(
         'You can only express interest in verified profiles',

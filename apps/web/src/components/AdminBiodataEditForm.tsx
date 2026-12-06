@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   cmToFeetInches,
@@ -117,22 +117,61 @@ function SelectField({
   value,
   onChange,
   options,
+  allowCustom,
   required,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   options: Option[];
+  allowCustom?: boolean;
   required?: boolean;
 }) {
   const tc = useTranslations("common");
+  const hasOtherOption = options.some((o) => o.value === "other");
+  const isCustomText =
+    Boolean(value) && !options.some((o) => o.value === value);
+
+  const [customMode, setCustomMode] = useState(
+    () => isCustomText || value === "other",
+  );
+
+  useEffect(() => {
+    if (isCustomText || value === "other") {
+      setCustomMode(true);
+    } else if (value && options.some((o) => o.value === value)) {
+      setCustomMode(false);
+    }
+  }, [value, options, isCustomText]);
+
+  const showCustomInput = Boolean(allowCustom) && (customMode || isCustomText);
+  const selectValue =
+    customMode || isCustomText
+      ? hasOtherOption
+        ? "other"
+        : "__custom__"
+      : value;
+  const customInputValue = isCustomText ? value : "";
+
   return (
     <label className="block space-y-1.5">
       <FieldLabel required={required}>{label}</FieldLabel>
       <select
-        value={value}
-        required={required}
-        onChange={(e) => onChange(e.target.value)}
+        value={selectValue}
+        required={required && !showCustomInput}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (next === "__custom__" || next === "other") {
+            setCustomMode(true);
+            onChange("");
+          } else if (next === "") {
+            setCustomMode(false);
+            onChange("");
+          } else {
+            setCustomMode(false);
+            onChange(next);
+          }
+        }}
         className="field-input bg-white text-zinc-950"
       >
         <option value="" className="bg-white text-zinc-950">
@@ -147,7 +186,24 @@ function SelectField({
             {o.label}
           </option>
         ))}
+        {allowCustom && !hasOtherOption && (
+          <option value="__custom__" className="bg-white text-zinc-950">
+            {tc("other")}
+          </option>
+        )}
       </select>
+      {showCustomInput ? (
+        <input
+          value={customInputValue}
+          required={required}
+          onChange={(e) => {
+            setCustomMode(true);
+            onChange(e.target.value);
+          }}
+          placeholder={tc("customValue")}
+          className="field-input mt-1 bg-white text-zinc-950"
+        />
+      ) : null}
     </label>
   );
 }
@@ -814,6 +870,7 @@ export function AdminBiodataEditForm({
               setPersonal({ ...personal, educationMedium })
             }
             options={dropdowns.education_medium ?? []}
+            allowCustom
           />
           <SelectField
             required
@@ -823,6 +880,7 @@ export function AdminBiodataEditForm({
               setPersonal({ ...personal, highestDegree })
             }
             options={dropdowns.education ?? []}
+            allowCustom
           />
           <TextField
             label={tf("institution")}
@@ -844,6 +902,7 @@ export function AdminBiodataEditForm({
               setPersonal({ ...personal, educationSubject })
             }
             options={dropdowns.education_subject ?? []}
+            allowCustom
           />
           <div className="md:col-span-2">
             <TextAreaField
@@ -863,6 +922,7 @@ export function AdminBiodataEditForm({
             value={personal.occupation}
             onChange={(occupation) => setPersonal({ ...personal, occupation })}
             options={dropdowns.occupation ?? []}
+            allowCustom
           />
           <TextField
             label={tf("company")}
@@ -1044,6 +1104,7 @@ export function AdminBiodataEditForm({
               setFamily({ ...family, fatherEducation })
             }
             options={dropdowns.education ?? []}
+            allowCustom
           />
           <SelectField
             required
@@ -1053,6 +1114,7 @@ export function AdminBiodataEditForm({
               setFamily({ ...family, fatherProfession })
             }
             options={dropdowns.occupation ?? []}
+            allowCustom
           />
           <p className="md:col-span-2 text-sm font-semibold text-zinc-800">
             {tp("sections.mother")}
@@ -1077,6 +1139,7 @@ export function AdminBiodataEditForm({
               setFamily({ ...family, motherEducation })
             }
             options={dropdowns.education ?? []}
+            allowCustom
           />
           <SelectField
             required
@@ -1086,6 +1149,7 @@ export function AdminBiodataEditForm({
               setFamily({ ...family, motherProfession })
             }
             options={dropdowns.occupation ?? []}
+            allowCustom
           />
           <SelectField
             label={tf("familyType")}

@@ -43,6 +43,7 @@ import {
   buildDiscoveryProfileWhere,
   type DiscoveryFilterInput,
 } from './discovery-filters';
+import { isAbroadPhonePending } from '../verification/verification-status';
 
 const profileInclude = {
   user: { select: { id: true, phone: true } },
@@ -402,12 +403,35 @@ export class DiscoveryService implements OnModuleInit {
     return value;
   }
 
+  private async assertViewerMayUseDiscovery(viewerUserId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: viewerUserId },
+      select: {
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        phoneReviewStatus: true,
+        phone: true,
+        profile: { select: { isVerified: true } },
+      },
+    });
+    if (!user) {
+      throw new UnauthorizedException('Account is inactive or not found');
+    }
+    if (isAbroadPhonePending(user) && !user.profile?.isVerified) {
+      throw new ForbiddenException(
+        'Your foreign mobile number must be approved before using discovery',
+      );
+    }
+  }
+
   private async loadListProfiles(
     viewerUserId: string,
     limit: number,
     filters: DiscoveryFilterInput,
     options: ListProfilesOptions,
   ): Promise<RankedListProfiles> {
+    await this.assertViewerMayUseDiscovery(viewerUserId);
+
     const rules = await this.loadPrivacyRules();
     const resultLimit = clampDiscoveryProfileLimit(limit);
     const poolCap =

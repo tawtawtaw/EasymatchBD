@@ -67,7 +67,7 @@ export class PhotoVariantService {
     if (await this.storage.exists(variantKey)) {
       return {
         stream: await this.storage.createReadStream(variantKey),
-        mimeType: 'image/jpeg',
+        mimeType: 'image/webp',
       };
     }
 
@@ -83,13 +83,13 @@ export class PhotoVariantService {
     const resized = await sharp(original)
       .rotate()
       .resize(maxEdge, maxEdge, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: variant === 'thumb' ? 72 : 82, mozjpeg: true })
+      .webp({ quality: variant === 'thumb' ? 72 : 82 })
       .toBuffer();
 
-    await this.storage.saveAt(variantKey, resized, 'image/jpeg');
+    await this.storage.saveAt(variantKey, resized, 'image/webp');
     return {
       stream: Readable.from(resized),
-      mimeType: 'image/jpeg',
+      mimeType: 'image/webp',
     };
   }
 }

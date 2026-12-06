@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import {
   StaffNotificationType,
   UserRole,
@@ -15,6 +16,7 @@ export class StaffNotificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly email: EmailService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   async notifyVerificationSubmission(input: {
@@ -37,6 +39,33 @@ export class StaffNotificationService {
       body,
       linkPath,
       entityId: input.profileId,
+      emailSubject: title,
+      emailRoles: [UserRole.verification_officer, UserRole.super_admin],
+      sendEmail: false,
+    });
+  }
+
+  /** Separate from biodata submit so 30m dedupe does not swallow phone-only queues. */
+  async notifyForeignPhoneSubmission(input: {
+    profileId: string;
+    profileCode: string;
+  }) {
+    const entityId = `${input.profileId}:foreign-phone`;
+    if (await this.isDuplicate(StaffNotificationType.verification_submission, entityId)) {
+      return;
+    }
+
+    const title = 'Foreign mobile pending review';
+    const body = `Profile ${input.profileCode} submitted a foreign mobile number for staff verification.`;
+    const linkPath = '/verification';
+
+    await this.createBroadcast({
+      type: StaffNotificationType.verification_submission,
+      audienceRole: UserRole.verification_officer,
+      title,
+      body,
+      linkPath,
+      entityId,
       emailSubject: title,
       emailRoles: [UserRole.verification_officer, UserRole.super_admin],
       sendEmail: false,
@@ -162,6 +191,7 @@ export class StaffNotificationService {
         entityId: input.entityId,
       },
     });
+    this.clearStaffAlertCaches();
 
     if (!input.sendEmail) {
       return;
@@ -196,12 +226,28 @@ export class StaffNotificationService {
         entityId: input.entityId,
       },
     });
+    this.clearStaffAlertCaches();
 
     void this.sendUserEmail(input.emailUserIds, {
       subject: input.emailSubject,
       body: input.body,
       linkPath: input.linkPath,
     });
+  }
+
+  private clearStaffAlertCaches() {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { StaffAlertsService } = require('./staff-alerts.service') as {
+        StaffAlertsService: new (...args: never[]) => {
+          invalidateAllSummaries(): void;
+        };
+      };
+      const alerts = this.moduleRef.get(StaffAlertsService, { strict: false });
+      alerts.invalidateAllSummaries();
+    } catch {
+      // Cache clear must not block notification creation.
+    }
   }
 
   private async sendRoleEmail(

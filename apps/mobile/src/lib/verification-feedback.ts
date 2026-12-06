@@ -14,6 +14,7 @@ export function isActionableVerificationAlert(
 const SUMMARY_ALERT_TYPES: Record<string, VerificationAlertType[]> = {
   biodata: ["biodata_rejected"],
   nid: ["nid_rejected"],
+  foreignPhone: ["phone_rejected"],
   photoPrimary: ["photo_rejected_primary"],
   photoGallery: ["photo_rejected_gallery"],
 };

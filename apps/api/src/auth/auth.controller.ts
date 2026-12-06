@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import type { AuthUser } from './decorators/current-user.decorator';
@@ -7,9 +16,11 @@ import { RegisterDevicePushTokenDto } from './dto/register-device-push-token.dto
 import { RegisterPushTokenDto } from './dto/register-push-token.dto';
 import { RestoreDeviceDto } from './dto/restore-device.dto';
 import { RevokeDeviceDto } from './dto/revoke-device.dto';
+import { SendEmailOtpDto } from './dto/send-email-otp.dto';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { StaffLoginDto } from './dto/staff-login.dto';
 import { StaffRegisterDto } from './dto/staff-register.dto';
+import { VerifyEmailOtpDto } from './dto/verify-email-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
@@ -32,12 +43,33 @@ export class AuthController {
     );
   }
 
+  @Post('email-otp/send')
+  sendEmailOtp(@Body() dto: SendEmailOtpDto, @Req() req: Request) {
+    return this.authService.sendEmailOtp(dto.email, {
+      purpose: dto.purpose ?? 'member',
+      outsideBangladeshConfirmed: dto.outsideBangladeshConfirmed === true,
+      request: req,
+    });
+  }
+
+  @Post('email-otp/verify')
+  verifyEmailOtp(@Body() dto: VerifyEmailOtpDto, @Req() req: Request) {
+    return this.authService.verifyEmailOtp(
+      dto.email,
+      dto.code,
+      dto.rememberDevice ?? true,
+      dto.purpose ?? 'member',
+      req,
+    );
+  }
+
   @Post('device/restore')
   restoreDevice(@Body() dto: RestoreDeviceDto) {
     return this.authService.restoreDeviceSession(
       dto.phone,
       dto.deviceToken,
       dto.purpose ?? 'member',
+      dto.email,
     );
   }
 

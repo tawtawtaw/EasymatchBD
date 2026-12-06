@@ -1,4 +1,5 @@
 import {
+  IdentityDocumentKind,
   MediaReviewStatus,
   NidDocumentSide,
   NidDocumentSubject,
@@ -9,6 +10,13 @@ import {
   type ProfilePhoto,
 } from '@prisma/client';
 
+export type AbroadPhoneUserFields = {
+  emailVerifiedAt?: Date | string | null;
+  phoneVerifiedAt?: Date | string | null;
+  phoneReviewStatus?: MediaReviewStatus | null;
+  phone?: string | null;
+};
+
 export type ProfileVerificationPayload = Pick<
   Profile,
   | 'profileBiodataReviewStatus'
@@ -16,30 +24,61 @@ export type ProfileVerificationPayload = Pick<
   | 'creatorNidVerifiedAt'
   | 'creationMode'
 > & {
+  identityDocumentKind?: IdentityDocumentKind | null;
   photos: Pick<ProfilePhoto, 'type' | 'status'>[];
   nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
+  /** Present for email/abroad members; used to require staff phone approval. */
+  user?: AbroadPhoneUserFields | null;
 };
 
-function hasApprovedNidPair(
+/** Email/abroad accounts must have staff-approved foreign mobile before full verification. */
+export function isAbroadPhonePending(
+  user: AbroadPhoneUserFields | null | undefined,
+): boolean {
+  if (!user?.emailVerifiedAt) {
+    return false;
+  }
+  if (user.phoneReviewStatus === MediaReviewStatus.approved) {
+    return false;
+  }
+  return user.phoneReviewStatus != null || !user.phoneVerifiedAt;
+}
+
+export function requiresAbroadPhoneReview(
+  user: AbroadPhoneUserFields | null | undefined,
+): boolean {
+  return (
+    !!user?.emailVerifiedAt &&
+    (user.phoneReviewStatus != null || !user.phoneVerifiedAt)
+  );
+}
+
+function requiredNidSides(
+  kind: IdentityDocumentKind | null | undefined,
+): NidDocumentSide[] {
+  if (kind === IdentityDocumentKind.passport) {
+    return [NidDocumentSide.front];
+  }
+  return [NidDocumentSide.front, NidDocumentSide.back];
+}
+
+function hasApprovedIdentityDocs(
   documents: Pick<NidDocument, 'side' | 'status' | 'subject'>[],
   subject: NidDocumentSubject,
   verifiedAt: Date | null,
+  kind: IdentityDocumentKind | null | undefined,
 ): boolean {
   if (!verifiedAt) {
     return false;
   }
 
-  const front = documents.find(
-    (doc) => doc.subject === subject && doc.side === NidDocumentSide.front,
-  );
-  const back = documents.find(
-    (doc) => doc.subject === subject && doc.side === NidDocumentSide.back,
-  );
-
-  return (
-    front?.status === MediaReviewStatus.approved &&
-    back?.status === MediaReviewStatus.approved
-  );
+  const sides = requiredNidSides(kind);
+  return sides.every((side) => {
+    const doc = documents.find(
+      (entry) => entry.subject === subject && entry.side === side,
+    );
+    return doc?.status === MediaReviewStatus.approved;
+  });
 }
 
 function photosAreVerified(
@@ -68,6 +107,10 @@ export function hasVerificationRejections(
     return true;
   }
 
+  if (profile.user?.phoneReviewStatus === MediaReviewStatus.rejected) {
+    return true;
+  }
+
   return profile.nidDocuments.some(
     (doc) => doc.status === MediaReviewStatus.rejected,
   );
@@ -84,23 +127,34 @@ export function isProfileFullyVerified(
     return false;
   }
 
+  if (isAbroadPhonePending(profile.user)) {
+    return false;
+  }
+
   if (isOnBehalfProfile(profile)) {
-    return hasApprovedNidPair(
+    return hasApprovedIdentityDocs(
       profile.nidDocuments,
       NidDocumentSubject.creator,
       profile.creatorNidVerifiedAt,
+      profile.identityDocumentKind,
     );
   }
 
-  return hasApprovedNidPair(
+  return hasApprovedIdentityDocs(
     profile.nidDocuments,
     NidDocumentSubject.member,
     profile.nidVerifiedAt,
+    profile.identityDocumentKind,
   );
 }
 
 export function isNidReadyForReview(
-  profile: Pick<Profile, 'nidVerifiedAt' | 'creatorNidVerifiedAt' | 'creationMode'>,
+  profile: Pick<
+    Profile,
+    'nidVerifiedAt' | 'creatorNidVerifiedAt' | 'creationMode'
+  > & {
+    identityDocumentKind?: IdentityDocumentKind | null;
+  },
   documents: Pick<NidDocument, 'side' | 'status' | 'subject'>[],
   subject: NidDocumentSubject,
 ): boolean {
@@ -113,19 +167,20 @@ export function isNidReadyForReview(
     return false;
   }
 
-  const front = documents.find(
-    (doc) => doc.subject === subject && doc.side === NidDocumentSide.front,
-  );
-  const back = documents.find(
-    (doc) => doc.subject === subject && doc.side === NidDocumentSide.back,
+  const sides = requiredNidSides(profile.identityDocumentKind);
+  const scoped = sides.map((side) =>
+    documents.find((doc) => doc.subject === subject && doc.side === side),
   );
 
-  if (!front || !back) {
+  if (scoped.some((doc) => !doc)) {
     return false;
   }
 
-  return (
-    front.status === MediaReviewStatus.pending ||
-    back.status === MediaReviewStatus.pending
-  );
+  return scoped.some((doc) => doc?.status === MediaReviewStatus.pending);
+}
+
+export function identityDocumentRequiresBack(
+  kind: IdentityDocumentKind | null | undefined,
+): boolean {
+  return kind !== IdentityDocumentKind.passport;
 }

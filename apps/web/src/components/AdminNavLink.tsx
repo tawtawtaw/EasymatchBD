@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { isSuperAdminRole, isVerificationOfficerRole } from "@easymatch/shared";
 import { Link } from "@/i18n/routing";
 import { canViewAdminProfiles } from "@/lib/admin";
 import { useStaffAlerts } from "@/components/StaffAlertsProvider";
@@ -24,11 +25,16 @@ export function AdminNavLink({ layout = "inline", onNavigate }: AdminNavLinkProp
 
   if (!ready || !user || !canViewAdminProfiles(user.role)) return null;
 
+  // Super admin: full admin home. VO: enquiry-only profiles/interests (not admin home).
+  const isAdmin = isSuperAdminRole(user.role);
+  const isOfficer = isVerificationOfficerRole(user.role);
+  const href = isAdmin ? "/admin/home" : "/admin?tab=profiles";
+  const label = isOfficer && !isAdmin ? t("enquiry") : t("admin");
   const badge = adminNavBadgeCount(user.role, summary);
 
   return (
-    <Link href="/admin/home" className={navLinkWithBadgeClass(layout)} onClick={onNavigate}>
-      {t("admin")}
+    <Link href={href} className={navLinkWithBadgeClass(layout)} onClick={onNavigate}>
+      {label}
       <NavCountBadge count={badge} />
     </Link>
   );

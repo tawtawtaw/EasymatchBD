@@ -19,9 +19,19 @@ import {
 } from '@easymatch/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
-const verificationQueueWhere = {
+const verificationBiodataQueueWhere = {
   user: { isActive: true },
   profileBiodataReviewStatus: MediaReviewStatus.pending,
+};
+
+/** Phone-only edits after biodata approval — excludes new submissions still in main queue. */
+const foreignPhoneQueueWhere = {
+  isActive: true,
+  phoneReviewStatus: MediaReviewStatus.pending,
+  phone: { not: null },
+  profile: {
+    profileBiodataReviewStatus: MediaReviewStatus.approved,
+  },
 };
 
 export type StaffAlertsSummary = {
@@ -99,15 +109,22 @@ export class StaffAlertsService {
       return cached.value;
     }
 
+    const canReviewVerification =
+      isSuperAdminRole(role) || isVerificationOfficerRole(role);
+
     const [
-      verificationPending,
+      biodataPending,
+      phonePending,
       complaintsUnassigned,
       consultantCasesQueued,
       deletionRequestsPending,
       unreadNotifications,
     ] = await Promise.all([
-      isSuperAdminRole(role) || isVerificationOfficerRole(role)
-        ? this.prisma.profile.count({ where: verificationQueueWhere })
+      canReviewVerification
+        ? this.prisma.profile.count({ where: verificationBiodataQueueWhere })
+        : Promise.resolve(0),
+      canReviewVerification
+        ? this.prisma.user.count({ where: foreignPhoneQueueWhere })
         : Promise.resolve(0),
       isSuperAdminRole(role) || role === SharedUserRole.MARRIAGE_CONSULTANT
         ? this.prisma.memberComplaint.count({
@@ -131,7 +148,7 @@ export class StaffAlertsService {
     ]);
 
     const value = {
-      verificationPending,
+      verificationPending: biodataPending + phonePending,
       complaintsUnassigned,
       consultantCasesQueued,
       deletionRequestsPending,
@@ -157,6 +174,11 @@ export class StaffAlertsService {
         this.summaryCache.delete(key);
       }
     }
+  }
+
+  /** Drop cached badge counts for all staff after a new broadcast notification. */
+  invalidateAllSummaries() {
+    this.summaryCache.clear();
   }
 
   private async countUnreadNotifications(userId: string, role: string) {

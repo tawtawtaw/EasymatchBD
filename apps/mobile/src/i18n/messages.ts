@@ -1133,6 +1133,9 @@ const profileMedia = {
       photo_approved_gallery: "Your other or family photo was approved.",
       photo_rejected_primary: "Your passport-size photo was rejected. Upload a clearer photo.",
       photo_rejected_gallery: "Your other or family photo was rejected. Replace or remove it.",
+      phone_approved: "Your foreign mobile number was approved.",
+      phone_rejected:
+        "Your foreign mobile number was rejected. Update it on Photos & Verification and save again for review.",
       profile_fully_verified: "Your profile is fully verified.",
     },
   },
@@ -1276,6 +1279,9 @@ const profileMedia = {
       photo_approved_gallery: "আপনার অন্য বা পারিবারিক ছবি অনুমোদিত হয়েছে।",
       photo_rejected_primary: "আপনার পাসপোর্ট সাইজ ছবি প্রত্যাখ্যাত হয়েছে। পরিষ্কার ছবি আপলোড করুন।",
       photo_rejected_gallery: "আপনার অন্য বা পারিবারিক ছবি প্রত্যাখ্যাত হয়েছে। সরিয়ে বা প্রতিস্থাপন করুন।",
+      phone_approved: "আপনার বিদেশি মোবাইল নম্বর অনুমোদিত হয়েছে।",
+      phone_rejected:
+        "আপনার বিদেশি মোবাইল নম্বর প্রত্যাখ্যাত হয়েছে। Photos & Verification-এ আপডেট করে আবার সেভ করুন।",
       profile_fully_verified: "আপনার প্রোফাইল সম্পূর্ণ যাচাইকৃত।",
     },
   },

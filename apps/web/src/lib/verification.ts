@@ -12,17 +12,31 @@ export type VerificationQueueItem = {
   userId: string;
   fullName: string | null;
   phone: string;
+  email?: string | null;
+  phonePendingReview?: boolean;
   gender?: string | null;
   isVerified: boolean;
   verifiedOnBehalf: boolean;
   creationMode: "self" | "on_behalf" | "staff_assisted" | null;
   onBehalfRelation: string | null;
+  identityDocumentKind?: "nid" | "passport";
   nidVerifiedAt: string | null;
   creatorNidVerifiedAt: string | null;
   pendingPhotoCount: number;
   nidReadyForReview: boolean;
   creatorNidReadyForReview: boolean;
   biodataPending: boolean;
+  updatedAt: string;
+};
+
+export type PhoneQueueItem = {
+  userId: string;
+  phone: string | null;
+  email: string | null;
+  phoneReviewStatus: MediaReviewStatus | null;
+  profileId: string | null;
+  profileCode: string | null;
+  fullName: string | null;
   updatedAt: string;
 };
 
@@ -147,6 +161,9 @@ export type VerificationSubmission = {
   userId: string;
   phone: string;
   phoneVerifiedAt: string | null;
+  phoneReviewStatus?: MediaReviewStatus | null;
+  email?: string | null;
+  identityDocumentKind?: "nid" | "passport";
   isVerified: boolean;
   verifiedOnBehalf: boolean;
   creationMode: "self" | "on_behalf" | "staff_assisted" | null;
@@ -240,6 +257,39 @@ export async function getVerificationSubmission(token: string, profileId: string
   return readJsonResponse<VerificationSubmission>(res);
 }
 
+export async function getPhoneQueue(token: string) {
+  const res = await apiFetch(`${getApiBaseUrl()}/verification/phone-queue`, {
+    headers: authHeaders(token),
+  });
+  return readJsonResponse<PhoneQueueItem[]>(res);
+}
+
+export async function reviewPhone(
+  token: string,
+  userId: string,
+  decision: "approved" | "rejected",
+  officerMessage?: string,
+) {
+  const res = await fetch(
+    `${getApiBaseUrl()}/verification/users/${userId}/phone/review`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        decision,
+        ...(decision === "rejected" ? { officerMessage } : {}),
+      }),
+    },
+  );
+  return parseResponse<{
+    userId: string;
+    decision: string;
+    phone: string;
+    phoneVerifiedAt: string | null;
+    phoneReviewStatus: MediaReviewStatus;
+  }>(res);
+}
+
 export async function reviewPhoto(
   token: string,
   photoId: string,
@@ -255,6 +305,17 @@ export async function reviewPhoto(
     }),
   });
   return parseResponse<{ id: string; status: MediaReviewStatus; profileId: string }>(res);
+}
+
+export async function removeOtherPhoto(token: string, photoId: string) {
+  const res = await fetch(
+    `${getApiBaseUrl()}/verification/photos/${photoId}`,
+    {
+      method: "DELETE",
+      headers: authHeaders(token),
+    },
+  );
+  return parseResponse<{ deleted: boolean; profileId: string }>(res);
 }
 
 export async function reviewProfileBiodata(

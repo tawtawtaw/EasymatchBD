@@ -7,6 +7,7 @@ import {
 export const AUTH_CHANGED_EVENT = "easymatch-auth-changed";
 export const DEVICE_TOKEN_KEY = "easymatch_device_token";
 export const DEVICE_PHONE_KEY = "easymatch_device_phone";
+export const DEVICE_EMAIL_KEY = "easymatch_device_email";
 export const DEVICE_PURPOSE_KEY = "easymatch_device_purpose";
 
 export function notifyAuthChanged(): void {
@@ -21,26 +22,35 @@ export function setAuthToken(token: string): void {
 
 export function setDeviceSession(
   deviceToken: string,
-  phone: string,
+  identity: { phone?: string | null; email?: string | null },
   purpose: "member" | "staff",
 ): void {
   localStorage.setItem(DEVICE_TOKEN_KEY, deviceToken);
-  localStorage.setItem(DEVICE_PHONE_KEY, phone);
   localStorage.setItem(DEVICE_PURPOSE_KEY, purpose);
+  if (identity.phone) {
+    localStorage.setItem(DEVICE_PHONE_KEY, identity.phone);
+    localStorage.removeItem(DEVICE_EMAIL_KEY);
+  } else if (identity.email) {
+    localStorage.setItem(DEVICE_EMAIL_KEY, identity.email);
+    localStorage.removeItem(DEVICE_PHONE_KEY);
+  }
 }
 
 export function getDeviceSession(): {
   deviceToken: string;
-  phone: string;
+  phone?: string;
+  email?: string;
   purpose: "member" | "staff";
 } | null {
   const deviceToken = localStorage.getItem(DEVICE_TOKEN_KEY);
-  const phone = localStorage.getItem(DEVICE_PHONE_KEY);
+  const phone = localStorage.getItem(DEVICE_PHONE_KEY) ?? undefined;
+  const email = localStorage.getItem(DEVICE_EMAIL_KEY) ?? undefined;
   const purpose = localStorage.getItem(DEVICE_PURPOSE_KEY);
-  if (!deviceToken || !phone) return null;
+  if (!deviceToken || (!phone && !email)) return null;
   return {
     deviceToken,
     phone,
+    email,
     purpose: purpose === "staff" ? "staff" : "member",
   };
 }
@@ -48,6 +58,7 @@ export function getDeviceSession(): {
 export function clearDeviceSession(): void {
   localStorage.removeItem(DEVICE_TOKEN_KEY);
   localStorage.removeItem(DEVICE_PHONE_KEY);
+  localStorage.removeItem(DEVICE_EMAIL_KEY);
   localStorage.removeItem(DEVICE_PURPOSE_KEY);
 }
 

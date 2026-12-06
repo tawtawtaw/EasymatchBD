@@ -1,6 +1,9 @@
-import { EASYMATCH_API_URL } from "@easymatch/shared";
+import { getApiBaseUrl } from "@/lib/api-base-url";
+import { apiFetch, readJsonResponse } from "@/lib/parse-response";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
 
 export type AdminPaymentFilter =
   | "all"
@@ -71,20 +74,6 @@ export type AdminPaymentDetail = AdminPaymentRow & {
   sessionKey: string | null;
 };
 
-async function parseResponse<T>(res: Response): Promise<T> {
-  const data = (await res.json()) as T & {
-    message?: string | string[];
-    statusCode?: number;
-  };
-  if (!res.ok) {
-    const message = Array.isArray(data.message)
-      ? data.message.join(", ")
-      : data.message || "Request failed";
-    throw new Error(message);
-  }
-  return data;
-}
-
 function authHeaders(token: string) {
   return {
     Authorization: `Bearer ${token}`,
@@ -107,12 +96,12 @@ export async function listAdminMembershipPayments(
   if (params.q) search.set("q", params.q);
   if (params.filter) search.set("filter", params.filter);
 
-  const res = await fetch(
-    `${API_URL}/admin/membership-payments?${search.toString()}`,
+  const res = await apiFetch(
+    `${apiUrl()}/admin/membership-payments?${search.toString()}`,
     { headers: authHeaders(token) },
   );
 
-  return parseResponse<{
+  return readJsonResponse<{
     items: AdminPaymentRow[];
     total: number;
     page: number;
@@ -125,10 +114,10 @@ export async function getAdminMembershipPayment(
   token: string,
   id: string,
 ) {
-  const res = await fetch(`${API_URL}/admin/membership-payments/${id}`, {
+  const res = await apiFetch(`${apiUrl()}/admin/membership-payments/${id}`, {
     headers: authHeaders(token),
   });
-  return parseResponse<AdminPaymentDetail>(res);
+  return readJsonResponse<AdminPaymentDetail>(res);
 }
 
 export type AdminConsultantPaymentRow = {
@@ -170,12 +159,12 @@ export async function listAdminConsultantPayments(
   if (params.q) search.set("q", params.q);
   if (params.filter) search.set("filter", params.filter);
 
-  const res = await fetch(
-    `${API_URL}/admin/consultant-payments?${search.toString()}`,
+  const res = await apiFetch(
+    `${apiUrl()}/admin/consultant-payments?${search.toString()}`,
     { headers: authHeaders(token) },
   );
 
-  return parseResponse<{
+  return readJsonResponse<{
     items: AdminConsultantPaymentRow[];
     total: number;
     page: number;

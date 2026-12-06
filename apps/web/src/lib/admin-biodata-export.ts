@@ -1,8 +1,11 @@
-import { EASYMATCH_API_URL } from "@easymatch/shared";
+import { getApiBaseUrl } from "@/lib/api-base-url";
 import type { DiscoveryFilters } from "@/lib/discovery";
+import { apiFetch } from "@/lib/parse-response";
 import { searchParamsFromFilters } from "@/lib/public-browse-filters";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
 
 export type AdminBiodataCsvExportResult = {
   blob: Blob;
@@ -26,8 +29,8 @@ export async function downloadAdminBiodataCsv(
   if (locale === "bn") {
     params.set("locale", "bn");
   }
-  const res = await fetch(
-    `${API_URL}/admin/profiles/export.csv?${params.toString()}`,
+  const res = await apiFetch(
+    `${apiUrl()}/admin/profiles/export.csv?${params.toString()}`,
     {
       headers: { Authorization: `Bearer ${token}` },
     },

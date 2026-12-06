@@ -5,8 +5,10 @@ const MEDIA_COMPLETION_KEYS = [
   "primaryPhoto",
   "nidFront",
   "nidBack",
+  "passportCopy",
   "creatorNidFront",
   "creatorNidBack",
+  "foreignPhone",
 ] as const;
 
 export function isMediaCompletionKey(key: string) {
@@ -15,7 +17,16 @@ export function isMediaCompletionKey(key: string) {
 
 /** Drop photo/NID gaps already satisfied on the media payload (stale profile after upload). */
 export function applyMediaCompletionOverrides(
-  media: Pick<ProfileMedia, "photos" | "nidDocuments" | "creationMode" | "onBehalfRelation"> | null | undefined,
+  media: Pick<
+    ProfileMedia,
+    | "photos"
+    | "nidDocuments"
+    | "creationMode"
+    | "onBehalfRelation"
+    | "identityDocumentKind"
+    | "contactPhone"
+    | "requiresForeignPhone"
+  > | null | undefined,
   completionMissing: string[],
 ): string[] {
   if (!media) return completionMissing;
@@ -23,9 +34,13 @@ export function applyMediaCompletionOverrides(
   const photos = media.photos ?? [];
   const nidDocuments = media.nidDocuments ?? [];
   const onBehalf = isOnBehalfProfile(media);
+  const passport = media.identityDocumentKind === "passport";
   return completionMissing.filter((key) => {
     if (key === "primaryPhoto") {
       return !photos.some((photo) => photo.type === "primary");
+    }
+    if (key === "foreignPhone") {
+      return Boolean(media.requiresForeignPhone) && !media.contactPhone;
     }
     if (onBehalf && key === "creatorNidFront") {
       return !nidDocuments.some(
@@ -33,19 +48,23 @@ export function applyMediaCompletionOverrides(
       );
     }
     if (onBehalf && key === "creatorNidBack") {
-      return !nidDocuments.some(
-        (doc) => doc.subject === "creator" && doc.side === "back",
-      );
+      return passport
+        ? false
+        : !nidDocuments.some(
+            (doc) => doc.subject === "creator" && doc.side === "back",
+          );
     }
-    if (!onBehalf && key === "nidFront") {
+    if (!onBehalf && (key === "nidFront" || key === "passportCopy")) {
       return !nidDocuments.some(
         (doc) => doc.subject === "member" && doc.side === "front",
       );
     }
     if (!onBehalf && key === "nidBack") {
-      return !nidDocuments.some(
-        (doc) => doc.subject === "member" && doc.side === "back",
-      );
+      return passport
+        ? false
+        : !nidDocuments.some(
+            (doc) => doc.subject === "member" && doc.side === "back",
+          );
     }
     return true;
   });
@@ -62,11 +81,16 @@ export function isVerificationPackageComplete(media: ProfileMedia) {
   const requiredDocs = media.nidDocuments.filter(
     (doc) => doc.subject === requiredSubject,
   );
+  const needsBack = media.identityDocumentKind !== "passport";
+  const phoneOk =
+    !media.requiresForeignPhone ||
+    (Boolean(media.contactPhone) && media.phoneReviewStatus !== "rejected");
 
   return (
     hasPrimary &&
+    phoneOk &&
     requiredDocs.some((doc) => doc.side === "front") &&
-    requiredDocs.some((doc) => doc.side === "back")
+    (!needsBack || requiredDocs.some((doc) => doc.side === "back"))
   );
 }
 
@@ -101,6 +125,15 @@ export function nidNeedsResubmit(media: ProfileMedia) {
   );
 }
 
+export function isAwaitingForeignPhoneReview(media: ProfileMedia) {
+  return (
+    Boolean(media.requiresForeignPhone) &&
+    media.phoneReviewStatus === "pending" &&
+    media.profileBiodataReviewStatus === "approved" &&
+    !media.isVerified
+  );
+}
+
 export function computeVerificationSubmitState(
   media: ProfileMedia,
   options?: {
@@ -112,6 +145,7 @@ export function computeVerificationSubmitState(
   const biodataRejected = media.profileBiodataReviewStatus === "rejected";
   const biodataPending = media.profileBiodataReviewStatus === "pending";
   const nidRejected = requiredNidStatus(media) === "rejected";
+  const awaitingForeignPhoneReview = isAwaitingForeignPhoneReview(media);
   const canResubmit =
     packageComplete &&
     !nidRejected &&
@@ -125,13 +159,16 @@ export function computeVerificationSubmitState(
     !biodataPending &&
     !nidRejected;
   const isPendingReview =
-    biodataPending && !canResubmit && !canSubmitVerifiedAmendment;
+    (biodataPending || awaitingForeignPhoneReview) &&
+    !canResubmit &&
+    !canSubmitVerifiedAmendment;
 
   return {
     packageComplete,
     biodataRejected,
     biodataPending,
     nidRejected,
+    awaitingForeignPhoneReview,
     canResubmit,
     canSubmitVerifiedAmendment,
     isPendingReview,
@@ -139,6 +176,7 @@ export function computeVerificationSubmitState(
       packageComplete &&
       !media.isVerified &&
       !biodataPending &&
+      !awaitingForeignPhoneReview &&
       !canResubmit &&
       !nidRejected,
   };

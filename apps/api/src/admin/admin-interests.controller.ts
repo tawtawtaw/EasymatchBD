@@ -26,6 +26,12 @@ export class AdminInterestsController {
       'pending',
       'connected',
       'declined',
+      'ended',
+      'level0',
+      'level1',
+      'level2',
+      'level3',
+      'pending_upgrade',
     ];
     return this.adminInterests.listRelationships({
       page: page ? Number(page) : undefined,

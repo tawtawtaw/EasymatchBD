@@ -10,15 +10,34 @@ import {
   type ProfilePhoto,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { isOnBehalfProfile, isProfileFullyVerified } from './verification-status';
+import {
+  isOnBehalfProfile,
+  isProfileFullyVerified,
+  requiresAbroadPhoneReview,
+  type AbroadPhoneUserFields,
+} from './verification-status';
 
 export type VerificationSummaryItem = {
-  category: 'biodata' | 'nid' | 'photo';
+  category: 'biodata' | 'nid' | 'photo' | 'phone';
   labelKey: string;
   status: 'not_submitted' | 'pending' | 'approved' | 'rejected';
   needsAction: boolean;
   photoId?: string;
   photoType?: 'primary' | 'gallery';
+};
+
+type FeedbackProfile = Pick<
+  Profile,
+  | 'profileBiodataReviewStatus'
+  | 'nidVerifiedAt'
+  | 'creatorNidVerifiedAt'
+  | 'creationMode'
+  | 'isVerified'
+> & {
+  identityDocumentKind?: Profile['identityDocumentKind'] | null;
+  photos: Pick<ProfilePhoto, 'id' | 'type' | 'status'>[];
+  nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
+  user?: AbroadPhoneUserFields | null;
 };
 
 @Injectable()
@@ -45,7 +64,18 @@ export class VerificationAlertsService {
     const [profile, alerts] = await Promise.all([
       this.prisma.profile.findUnique({
         where: { userId },
-        include: { photos: true, nidDocuments: true },
+        include: {
+          photos: true,
+          nidDocuments: true,
+          user: {
+            select: {
+              emailVerifiedAt: true,
+              phoneVerifiedAt: true,
+              phoneReviewStatus: true,
+              phone: true,
+            },
+          },
+        },
       }),
       this.loadAlerts(userId),
     ]);
@@ -54,17 +84,7 @@ export class VerificationAlertsService {
   }
 
   async getFeedbackForProfile(
-    profile: Pick<
-      Profile,
-      | 'profileBiodataReviewStatus'
-      | 'nidVerifiedAt'
-      | 'creatorNidVerifiedAt'
-      | 'creationMode'
-      | 'isVerified'
-    > & {
-      photos: Pick<ProfilePhoto, 'id' | 'type' | 'status'>[];
-      nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
-    } | null,
+    profile: FeedbackProfile | null,
     userId: string,
   ) {
     const alerts = await this.loadAlerts(userId);
@@ -88,17 +108,7 @@ export class VerificationAlertsService {
   }
 
   private buildFeedbackResponse(
-    profile: Pick<
-      Profile,
-      | 'profileBiodataReviewStatus'
-      | 'nidVerifiedAt'
-      | 'creatorNidVerifiedAt'
-      | 'creationMode'
-      | 'isVerified'
-    > & {
-      photos: Pick<ProfilePhoto, 'id' | 'type' | 'status'>[];
-      nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
-    } | null,
+    profile: FeedbackProfile | null,
     alerts: Array<{
       id: string;
       alertType: VerificationAlertType;
@@ -140,18 +150,7 @@ export class VerificationAlertsService {
     return { dismissed: result.count };
   }
 
-  buildSummary(
-    profile: Pick<
-      Profile,
-      | 'profileBiodataReviewStatus'
-      | 'nidVerifiedAt'
-      | 'creatorNidVerifiedAt'
-      | 'creationMode'
-    > & {
-      photos: Pick<ProfilePhoto, 'id' | 'type' | 'status'>[];
-      nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
-    },
-  ): VerificationSummaryItem[] {
+  buildSummary(profile: FeedbackProfile): VerificationSummaryItem[] {
     const items: VerificationSummaryItem[] = [];
 
     items.push({
@@ -167,6 +166,16 @@ export class VerificationAlertsService {
       status: this.mapNidStatus(profile),
       needsAction: this.mapNidStatus(profile) === 'rejected',
     });
+
+    if (requiresAbroadPhoneReview(profile.user)) {
+      const phoneStatus = this.mapPhoneStatus(profile.user);
+      items.push({
+        category: 'phone',
+        labelKey: 'foreignPhone',
+        status: phoneStatus,
+        needsAction: phoneStatus === 'rejected' || phoneStatus === 'not_submitted',
+      });
+    }
 
     const primary = profile.photos.find(
       (photo) => photo.type === ProfilePhotoType.primary,
@@ -203,6 +212,15 @@ export class VerificationAlertsService {
     return items;
   }
 
+  private mapPhoneStatus(
+    user: AbroadPhoneUserFields | null | undefined,
+  ): VerificationSummaryItem['status'] {
+    if (!user?.phone) return 'not_submitted';
+    if (user.phoneReviewStatus === MediaReviewStatus.approved) return 'approved';
+    if (user.phoneReviewStatus === MediaReviewStatus.rejected) return 'rejected';
+    return 'pending';
+  }
+
   private mapBiodataStatus(
     status: MediaReviewStatus | null,
   ): VerificationSummaryItem['status'] {
@@ -225,6 +243,7 @@ export class VerificationAlertsService {
       Profile,
       'nidVerifiedAt' | 'creatorNidVerifiedAt' | 'creationMode'
     > & {
+      identityDocumentKind?: Profile['identityDocumentKind'] | null;
       nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
     },
   ): VerificationSummaryItem['status'] {
@@ -236,6 +255,7 @@ export class VerificationAlertsService {
       ? profile.creatorNidVerifiedAt
       : profile.nidVerifiedAt;
     const scoped = profile.nidDocuments.filter((doc) => doc.subject === subject);
+    const needsBack = profile.identityDocumentKind !== 'passport';
 
     if (verifiedAt) return 'approved';
     if (scoped.length === 0) return 'not_submitted';
@@ -245,18 +265,18 @@ export class VerificationAlertsService {
 
     const front = scoped.find((doc) => doc.side === NidDocumentSide.front);
     const back = scoped.find((doc) => doc.side === NidDocumentSide.back);
-    if (!front || !back) return 'not_submitted';
+    if (!front || (needsBack && !back)) return 'not_submitted';
 
     if (
       front.status === MediaReviewStatus.approved &&
-      back.status === MediaReviewStatus.approved
+      (!needsBack || back?.status === MediaReviewStatus.approved)
     ) {
       return 'approved';
     }
 
     if (
       front.status === MediaReviewStatus.pending ||
-      back.status === MediaReviewStatus.pending
+      (needsBack && back?.status === MediaReviewStatus.pending)
     ) {
       return 'pending';
     }

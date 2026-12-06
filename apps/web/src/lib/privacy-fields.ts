@@ -1,11 +1,13 @@
 import {
-  EASYMATCH_API_URL,
   isFieldVisibleAtLevel,
   PROFILE_PRIVACY_FIELD_META,
 } from "@easymatch/shared";
 import { getApiBaseUrl } from "@/lib/api-base-url";
+import { apiFetch } from "@/lib/parse-response";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
 
 export type PrivacyFieldRule = {
   fieldKey: string;
@@ -39,10 +41,7 @@ function getDefaultPrivacyFieldRules(): PrivacyFieldRule[] {
 
 export async function getPrivacyFieldRules(): Promise<PrivacyFieldRule[]> {
   try {
-    const base = typeof window === "undefined" ? API_URL : getApiBaseUrl();
-    const res = await fetch(`${base}/profiles/privacy-fields`, {
-      cache: "no-store",
-    });
+    const res = await apiFetch(`${apiUrl()}/profiles/privacy-fields`);
     if (!res.ok) {
       return getDefaultPrivacyFieldRules();
     }

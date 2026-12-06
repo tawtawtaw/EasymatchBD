@@ -36,6 +36,7 @@ import {
 import { MAX_NID_BYTES, MAX_PHOTO_BYTES } from '../storage/storage.constants';
 import { CreateStaffAssistedDto } from './dto/create-staff-assisted.dto';
 import { ReviewDecisionDto } from './dto/review-decision.dto';
+import { ReviewPhoneDto } from './dto/review-phone.dto';
 import { StaffAssistedService } from './staff-assisted.service';
 import { VerificationService } from './verification.service';
 
@@ -56,6 +57,23 @@ export class VerificationController {
     @Query('gender') gender?: string,
   ) {
     return this.verificationService.getQueue({ q, creationMode, gender });
+  }
+
+  @Get('phone-queue')
+  getPhoneQueue() {
+    return this.verificationService.getPhoneQueue();
+  }
+
+  @Post('users/:userId/phone/review')
+  reviewPhone(
+    @Param('userId') userId: string,
+    @Body() dto: ReviewPhoneDto,
+  ) {
+    return this.verificationService.reviewPhone(
+      userId,
+      dto.decision,
+      dto.officerMessage,
+    );
   }
 
   @Get('submissions/:profileId')
@@ -197,6 +215,11 @@ export class VerificationController {
       dto.decision,
       dto.officerMessage,
     );
+  }
+
+  @Delete('photos/:photoId')
+  removeOtherPhoto(@Param('photoId') photoId: string) {
+    return this.verificationService.removeOtherPhoto(photoId);
   }
 
   @Post('profiles/:profileId/nid/review')

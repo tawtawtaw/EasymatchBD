@@ -19,6 +19,7 @@ import {
   buildVerificationBiodataChanges,
   isOnBehalfProfile,
   PROFILE_CREATION_MODES,
+  splitGalleryPhotos,
   type PhotoVariant,
 } from '@easymatch/shared';
 import { AuthService } from '../auth/auth.service';
@@ -50,7 +51,15 @@ import {
 
 const submissionInclude = {
   user: {
-    select: { id: true, phone: true, phoneVerifiedAt: true, isActive: true },
+    select: {
+      id: true,
+      phone: true,
+      phoneVerifiedAt: true,
+      phoneReviewStatus: true,
+      email: true,
+      emailVerifiedAt: true,
+      isActive: true,
+    },
   },
   familyInfo: true,
   siblings: true,
@@ -131,7 +140,14 @@ export class VerificationService {
         ],
       },
       include: {
-        user: { select: { id: true, phone: true } },
+        user: {
+          select: {
+            id: true,
+            phone: true,
+            phoneReviewStatus: true,
+            email: true,
+          },
+        },
         photos: {
           where: { status: MediaReviewStatus.pending },
           orderBy: [{ type: 'asc' }, { createdAt: 'asc' }],
@@ -147,11 +163,15 @@ export class VerificationService {
       userId: profile.userId,
       fullName: profile.fullName,
       phone: profile.user.phone,
+      email: profile.user.email,
+      phonePendingReview:
+        profile.user.phoneReviewStatus === MediaReviewStatus.pending,
       gender: profile.gender,
       isVerified: profile.isVerified,
       verifiedOnBehalf: profile.verifiedOnBehalf,
       creationMode: profile.creationMode,
       onBehalfRelation: profile.onBehalfRelation,
+      identityDocumentKind: profile.identityDocumentKind,
       nidVerifiedAt: profile.nidVerifiedAt?.toISOString() ?? null,
       creatorNidVerifiedAt: profile.creatorNidVerifiedAt?.toISOString() ?? null,
       pendingPhotoCount: profile.photos.length,
@@ -171,6 +191,131 @@ export class VerificationService {
         profile.profileBiodataReviewStatus === MediaReviewStatus.pending,
       updatedAt: profile.updatedAt.toISOString(),
     }));
+  }
+
+  /**
+   * Standalone foreign-phone queue for edits after biodata is already approved.
+   * New profile submissions (biodata pending) are reviewed in the main queue only.
+   */
+  async getPhoneQueue() {
+    const users = await this.prisma.user.findMany({
+      where: {
+        isActive: true,
+        phoneReviewStatus: MediaReviewStatus.pending,
+        phone: { not: null },
+        profile: {
+          profileBiodataReviewStatus: MediaReviewStatus.approved,
+        },
+      },
+      select: {
+        id: true,
+        phone: true,
+        email: true,
+        phoneReviewStatus: true,
+        updatedAt: true,
+        profile: {
+          select: {
+            id: true,
+            profileCode: true,
+            fullName: true,
+          },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+    });
+
+    return users.map((user) => ({
+      userId: user.id,
+      phone: user.phone,
+      email: user.email,
+      phoneReviewStatus: user.phoneReviewStatus,
+      profileId: user.profile?.id ?? null,
+      profileCode: user.profile?.profileCode ?? null,
+      fullName: user.profile?.fullName ?? null,
+      updatedAt: user.updatedAt.toISOString(),
+    }));
+  }
+
+  async reviewPhone(
+    userId: string,
+    decision: 'approved' | 'rejected',
+    officerMessage?: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        isActive: true,
+        phone: true,
+        phoneReviewStatus: true,
+        profile: { select: { id: true } },
+      },
+    });
+    if (!user || !user.isActive) {
+      throw new NotFoundException('User not found');
+    }
+    if (!user.phone) {
+      throw new BadRequestException('Member has not submitted a contact phone');
+    }
+    if (user.phoneReviewStatus !== MediaReviewStatus.pending) {
+      throw new BadRequestException('Contact phone is not pending review');
+    }
+    if (decision === 'rejected') {
+      this.requireRejectionMessage(officerMessage);
+    }
+
+    const now = new Date();
+    await this.prisma.user.update({
+      where: { id: userId },
+      data:
+        decision === 'approved'
+          ? {
+              phoneVerifiedAt: now,
+              phoneReviewStatus: MediaReviewStatus.approved,
+            }
+          : {
+              phoneVerifiedAt: null,
+              phoneReviewStatus: MediaReviewStatus.rejected,
+            },
+    });
+
+    this.authService.clearSessionCache(userId);
+
+    await this.verificationAlerts.createAlert(
+      userId,
+      (decision === 'approved'
+        ? 'phone_approved'
+        : 'phone_rejected') as VerificationAlertType,
+      {
+        officerMessage:
+          decision === 'rejected' ? officerMessage?.trim() : undefined,
+      },
+    );
+
+    if (user.profile?.id) {
+      await this.finalizeReview(user.profile.id, userId);
+    }
+
+    if (decision === 'rejected') {
+      void this.notifyVerificationActionRequired(
+        userId,
+        officerMessage?.trim() ||
+          'Your foreign mobile number was rejected. Update it on Photos & Verification.',
+      );
+    }
+
+    return {
+      userId,
+      decision,
+      phone: user.phone,
+      phoneVerifiedAt:
+        decision === 'approved' ? now.toISOString() : null,
+      phoneReviewStatus:
+        decision === 'approved'
+          ? MediaReviewStatus.approved
+          : MediaReviewStatus.rejected,
+    };
   }
 
   async getSubmission(profileId: string) {
@@ -201,6 +346,9 @@ export class VerificationService {
       userId: profile.userId,
       phone: profile.user.phone,
       phoneVerifiedAt: profile.user.phoneVerifiedAt?.toISOString() ?? null,
+      phoneReviewStatus: profile.user.phoneReviewStatus,
+      email: profile.user.email,
+      identityDocumentKind: profile.identityDocumentKind,
       isVerified: profile.isVerified,
       verifiedOnBehalf: profile.verifiedOnBehalf,
       creationMode: profile.creationMode,
@@ -388,6 +536,53 @@ export class VerificationService {
     );
   }
 
+  /**
+   * Officers may delete a member's "your other" gallery photo (e.g. duplicate of
+   * the main photo). Primary and family gallery slots cannot be removed here.
+   */
+  async removeOtherPhoto(photoId: string) {
+    const photo = await this.prisma.profilePhoto.findUnique({
+      where: { id: photoId },
+      include: {
+        profile: {
+          select: { id: true, userId: true, user: { select: { isActive: true } } },
+        },
+      },
+    });
+
+    if (!photo) {
+      throw new NotFoundException('Photo not found');
+    }
+    if (!photo.profile.user.isActive) {
+      throw new ForbiddenException('This account is no longer active');
+    }
+    if (photo.type !== ProfilePhotoType.gallery) {
+      throw new BadRequestException(
+        'Only "your other" gallery photos can be removed',
+      );
+    }
+
+    const gallery = await this.prisma.profilePhoto.findMany({
+      where: {
+        profileId: photo.profileId,
+        type: ProfilePhotoType.gallery,
+      },
+      select: { id: true, sortOrder: true, createdAt: true },
+    });
+    const { otherPhotos } = splitGalleryPhotos(gallery);
+    if (!otherPhotos.some((entry) => entry.id === photoId)) {
+      throw new BadRequestException(
+        'Only "your other" gallery photos can be removed',
+      );
+    }
+
+    // Hard-delete DB row + storage objects (not a soft/browser-only hide).
+    await this.mediaService.deletePhoto(photo.profile.userId, photoId);
+    await this.finalizeReview(photo.profileId, photo.profile.userId);
+
+    return { deleted: true, profileId: photo.profileId };
+  }
+
   async reviewPhoto(
     photoId: string,
     decision: 'approved' | 'rejected',
@@ -562,7 +757,9 @@ export class VerificationService {
 
     if (!isNidReadyForReview(profile, profile.nidDocuments, subject)) {
       throw new BadRequestException(
-        'Both NID front and back must be uploaded before review',
+        profile.identityDocumentKind === 'passport'
+          ? 'Passport copy must be uploaded before review'
+          : 'Both NID front and back must be uploaded before review',
       );
     }
 
@@ -751,7 +948,17 @@ export class VerificationService {
   private async recomputeIsVerified(profileId: string) {
     const profile = await this.prisma.profile.findUnique({
       where: { id: profileId },
-      include: { photos: true, nidDocuments: true },
+      include: {
+        photos: true,
+        nidDocuments: true,
+        user: {
+          select: {
+            emailVerifiedAt: true,
+            phoneVerifiedAt: true,
+            phoneReviewStatus: true,
+          },
+        },
+      },
     });
 
     if (!profile) return;

@@ -12,7 +12,7 @@ import {
   shouldSignOutAfterStaffLoadError,
 } from "@/lib/staff-dashboard-load-error";
 import { resolveStaffDisplayName } from "@/lib/staff-display";
-import { getVerificationQueue } from "@/lib/verification";
+import { getPhoneQueue, getVerificationQueue } from "@/lib/verification";
 
 export function VerificationHomeDashboard() {
   const router = useRouter();
@@ -24,7 +24,8 @@ export function VerificationHomeDashboard() {
   const [loading, setLoading] = useState(true);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [completionPercent, setCompletionPercent] = useState(100);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingSubmissions, setPendingSubmissions] = useState(0);
+  const [pendingPhones, setPendingPhones] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,14 +41,16 @@ export function VerificationHomeDashboard() {
 
     async function load() {
       try {
-        const [bootstrap, queue] = await Promise.all([
+        const [bootstrap, queue, phones] = await Promise.all([
           getProfileEditorBootstrap(token!),
           getVerificationQueue(token!),
+          getPhoneQueue(token!),
         ]);
         if (cancelled) return;
         setDisplayName(resolveStaffDisplayName(bootstrap.profile));
         setCompletionPercent(bootstrap.completionPercent ?? 100);
-        setPendingCount(queue.length);
+        setPendingSubmissions(queue.length);
+        setPendingPhones(phones.length);
       } catch (err) {
         if (cancelled) return;
         handleStaffDashboardLoadError(err, () => router.replace("/auth"));
@@ -96,6 +99,7 @@ export function VerificationHomeDashboard() {
   if (!authToken) return null;
 
   const name = displayName?.trim() || t("fallbackName");
+  const pendingCount = pendingSubmissions + pendingPhones;
 
   return (
     <div className="min-h-screen bg-[radial-gradient(ellipse_at_top,_rgba(251,207,232,0.45),_transparent_55%),linear-gradient(to_bottom,_#fff1f2,_#ffffff_40%)]">
@@ -128,10 +132,10 @@ export function VerificationHomeDashboard() {
           </div>
         </header>
 
-        <section className="mt-10 grid gap-4 sm:grid-cols-2">
+        <section className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Link
             href="/verification/intake"
-            className="block rounded-2xl border border-sky-200 border-l-4 border-l-sky-600 bg-white/90 p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+            className="block rounded-2xl border border-sky-200 border-l-4 border-l-sky-600 bg-white/90 p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:col-span-2 lg:col-span-1"
           >
             <p className="text-sm font-bold uppercase tracking-wide text-sky-800">
               {t("intakeCard.kicker")}
@@ -150,7 +154,23 @@ export function VerificationHomeDashboard() {
           >
             <p className="text-4xl font-bold text-zinc-900">{pendingCount}</p>
             <p className="mt-1 text-sm font-medium text-zinc-600">{t("stats.pending")}</p>
+            <p className="mt-2 text-xs text-zinc-500">
+              {t("stats.pendingBreakdown", {
+                submissions: pendingSubmissions,
+                phones: pendingPhones,
+              })}
+            </p>
             <p className="mt-3 text-sm text-rose-800">{t("stats.pendingHint")} →</p>
+          </Link>
+          <Link
+            href="/verification"
+            className="block rounded-2xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/80 p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <p className="text-4xl font-bold text-zinc-900">{pendingPhones}</p>
+            <p className="mt-1 text-sm font-medium text-zinc-600">
+              {t("stats.pendingPhones")}
+            </p>
+            <p className="mt-3 text-sm text-amber-900">{t("stats.pendingPhonesHint")} →</p>
           </Link>
         </section>
 
@@ -183,6 +203,18 @@ export function VerificationHomeDashboard() {
                 title: t("actions.queue"),
                 desc: t("actions.queueDesc"),
                 icon: "📥",
+              },
+              {
+                href: "/admin?tab=profiles",
+                title: t("actions.profilesEnquiry"),
+                desc: t("actions.profilesEnquiryDesc"),
+                icon: "🗂️",
+              },
+              {
+                href: "/admin?tab=interests",
+                title: t("actions.interestsEnquiry"),
+                desc: t("actions.interestsEnquiryDesc"),
+                icon: "💞",
               },
               {
                 href: "/profile",

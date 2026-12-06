@@ -7,7 +7,17 @@ import {
 } from '@easymatch/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
-export type AdminInterestFilter = 'all' | 'pending' | 'connected' | 'declined';
+export type AdminInterestFilter =
+  | 'all'
+  | 'pending'
+  | 'connected'
+  | 'declined'
+  | 'ended'
+  | 'level0'
+  | 'level1'
+  | 'level2'
+  | 'level3'
+  | 'pending_upgrade';
 
 export type AdminInterestsQuery = {
   page?: number;
@@ -68,12 +78,22 @@ export class AdminInterestsService {
     const skip = (page - 1) * limit;
     const items = rows.slice(skip, skip + limit).map((row) => ({
       ...row,
-      relationshipLevel: row.connection?.privacyLevel ?? PrivacyLevel.PUBLIC,
+      relationshipLevel:
+        this.activeConnection(row)?.privacyLevel ?? PrivacyLevel.PUBLIC,
     }));
 
     const summary = this.buildSummary(hydrated);
 
     return { items, total, page, limit, summary };
+  }
+
+  private activeConnection(
+    row: Awaited<ReturnType<AdminInterestsService['hydratePairs']>>[number],
+  ) {
+    if (!row.connection || row.connection.endedAt) {
+      return null;
+    }
+    return row.connection;
   }
 
   private buildSummary(
@@ -87,11 +107,16 @@ export class AdminInterestsService {
       pending: 0,
       declined: 0,
       pendingUpgrade: 0,
+      ended: 0,
     };
 
     for (const row of rows) {
-      if (row.connection) {
-        switch (row.connection.privacyLevel) {
+      const active = this.activeConnection(row);
+      if (row.connection?.endedAt) {
+        summary.ended += 1;
+      }
+      if (active) {
+        switch (active.privacyLevel) {
           case 1:
             summary.level1 += 1;
             break;
@@ -105,7 +130,7 @@ export class AdminInterestsService {
             summary.level0 += 1;
             break;
         }
-        if (row.connection.pendingUpgradeLevel != null) {
+        if (active.pendingUpgradeLevel != null) {
           summary.pendingUpgrade += 1;
         }
       } else {
@@ -286,6 +311,7 @@ export class AdminInterestsService {
               pendingUpgradeByName: connection.pendingUpgradeById
                 ? (upgradeByName.get(connection.pendingUpgradeById) ?? null)
                 : null,
+              endedAt: connection.endedAt?.toISOString() ?? null,
               updatedAt: connection.updatedAt.toISOString(),
             }
           : null,
@@ -325,7 +351,9 @@ export class AdminInterestsService {
     row: Awaited<ReturnType<AdminInterestsService['hydratePairs']>>[number],
     filter: AdminInterestFilter,
   ): boolean {
-    const hasConnection = row.connection != null;
+    const active = this.activeConnection(row);
+    const hasEnded = row.connection?.endedAt != null;
+    const privacyLevel = active?.privacyLevel ?? PrivacyLevel.PUBLIC;
     const hasPending =
       row.interestAtoB?.status === InterestStatus.pending ||
       row.interestBtoA?.status === InterestStatus.pending;
@@ -335,11 +363,23 @@ export class AdminInterestsService {
 
     switch (filter) {
       case 'connected':
-        return hasConnection;
+        return active != null;
       case 'pending':
-        return hasPending && !hasConnection;
+        return hasPending && active == null;
       case 'declined':
-        return hasDeclined && !hasConnection;
+        return hasDeclined && active == null;
+      case 'ended':
+        return hasEnded;
+      case 'level0':
+        return privacyLevel === PrivacyLevel.PUBLIC;
+      case 'level1':
+        return privacyLevel === PrivacyLevel.BASIC_MUTUAL_INTEREST;
+      case 'level2':
+        return privacyLevel === PrivacyLevel.PROFILE_COMPATIBILITY;
+      case 'level3':
+        return privacyLevel === PrivacyLevel.SERIOUS_CONSIDERATION;
+      case 'pending_upgrade':
+        return active?.pendingUpgradeLevel != null;
       default:
         return true;
     }

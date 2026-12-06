@@ -74,13 +74,17 @@ async function tryRestoreFromDevice(): Promise<string | null> {
 
   try {
     const restored = await restoreDeviceSession(
-      device.phone,
+      { phone: device.phone, email: device.email },
       device.deviceToken,
       device.purpose,
     );
     setAuthToken(restored.accessToken);
     if (restored.deviceToken) {
-      setDeviceSession(restored.deviceToken, device.phone, device.purpose);
+      setDeviceSession(
+        restored.deviceToken,
+        { phone: device.phone, email: device.email },
+        device.purpose,
+      );
     }
     return restored.accessToken;
   } catch {

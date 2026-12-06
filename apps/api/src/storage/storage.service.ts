@@ -9,7 +9,10 @@ import { resolveStorageConfig } from './storage.config';
 import { SupabaseStorageBackend } from './supabase-storage.backend';
 import { APP_RELEASE_STORAGE_PREFIX } from './storage.constants';
 import type { StorageCategory } from './storage.types';
-import { derivedPhotoStorageKey } from './storage.utils';
+import {
+  derivedPhotoStorageKey,
+  legacyDerivedPhotoStorageKey,
+} from './storage.utils';
 
 @Injectable()
 export class StorageService implements OnModuleInit {
@@ -186,6 +189,8 @@ export class StorageService implements OnModuleInit {
     await Promise.allSettled([
       this.delete(derivedPhotoStorageKey(originalKey, 'thumb')),
       this.delete(derivedPhotoStorageKey(originalKey, 'display')),
+      this.delete(legacyDerivedPhotoStorageKey(originalKey, 'thumb')),
+      this.delete(legacyDerivedPhotoStorageKey(originalKey, 'display')),
     ]);
   }
 }

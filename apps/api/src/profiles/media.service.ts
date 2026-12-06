@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  IdentityDocumentKind,
   MediaReviewStatus,
   NidDocumentSide,
   NidDocumentSubject,
@@ -11,6 +12,9 @@ import {
   Prisma,
 } from '@prisma/client';
 import { isOnBehalfProfile, type GallerySlot, resolveGalleryUploadSortOrder, canAddOtherGalleryPhoto, splitGalleryPhotos, planOtherGallerySortOrders, type PhotoVariant } from '@easymatch/shared';
+import {
+  identityDocumentRequiresBack,
+} from '../verification/verification-status';
 import { StorageService } from '../storage/storage.service';
 import { PhotoVariantService } from '../storage/photo-variant.service';
 import {
@@ -61,8 +65,10 @@ const COMPLETION_MISSING_LABELS: Record<string, string> = {
   primaryPhoto: 'Passport photo',
   nidFront: 'NID front',
   nidBack: 'NID back',
+  passportCopy: 'Passport copy',
   creatorNidFront: 'Creator NID front',
   creatorNidBack: 'Creator NID back',
+  foreignPhone: 'Foreign mobile number (abroad)',
 };
 
 const profileMediaInclude = {
@@ -74,6 +80,15 @@ const profileMediaInclude = {
     ],
   },
   nidDocuments: true,
+  user: {
+    select: {
+      email: true,
+      emailVerifiedAt: true,
+      phone: true,
+      phoneVerifiedAt: true,
+      phoneReviewStatus: true,
+    },
+  },
 } satisfies Prisma.ProfileInclude;
 
 type ProfileWithMedia = Prisma.ProfileGetPayload<{
@@ -83,6 +98,7 @@ type ProfileWithMedia = Prisma.ProfileGetPayload<{
 type MediaSummaryResponse = {
   creationMode: ProfileWithMedia['creationMode'];
   onBehalfRelation: ProfileWithMedia['onBehalfRelation'];
+  identityDocumentKind: IdentityDocumentKind;
   isVerified: boolean;
   verifiedOnBehalf: boolean;
   nidVerifiedAt: Date | null;
@@ -110,6 +126,12 @@ type MediaSummaryResponse = {
   }>;
   nidStatus: 'not_submitted' | 'pending' | 'verified' | 'rejected';
   creatorNidStatus: 'not_submitted' | 'pending' | 'verified' | 'rejected' | null;
+  requiresForeignPhone: boolean;
+  /** Email (abroad) members may choose NID or passport; local members stay on NID. */
+  allowsPassportIdentity: boolean;
+  contactPhone: string | null;
+  phoneReviewStatus: MediaReviewStatus | null;
+  phoneVerifiedAt: string | null;
   verificationFeedback: Awaited<
     ReturnType<VerificationAlertsService['getFeedback']>
   >;
@@ -143,9 +165,15 @@ export class MediaService {
       userId,
     );
 
+    const requiresForeignPhone =
+      !!profile.user.emailVerifiedAt &&
+      (profile.user.phoneReviewStatus != null || !profile.user.phoneVerifiedAt);
+    const allowsPassportIdentity = !!profile.user.emailVerifiedAt;
+
     const payload = {
       creationMode: profile.creationMode,
       onBehalfRelation: profile.onBehalfRelation,
+      identityDocumentKind: profile.identityDocumentKind,
       isVerified: profile.isVerified,
       verifiedOnBehalf: profile.verifiedOnBehalf,
       nidVerifiedAt: profile.nidVerifiedAt,
@@ -166,6 +194,11 @@ export class MediaService {
             NidDocumentSubject.creator,
           )
         : null,
+      requiresForeignPhone,
+      allowsPassportIdentity,
+      contactPhone: profile.user.phone,
+      phoneReviewStatus: profile.user.phoneReviewStatus,
+      phoneVerifiedAt: profile.user.phoneVerifiedAt?.toISOString() ?? null,
       verificationFeedback: feedback,
     };
 
@@ -193,6 +226,31 @@ export class MediaService {
       );
     }
 
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        emailVerifiedAt: true,
+        phone: true,
+        phoneVerifiedAt: true,
+        phoneReviewStatus: true,
+      },
+    });
+    const requiresForeignPhone =
+      !!user?.emailVerifiedAt &&
+      (user.phoneReviewStatus != null || !user.phoneVerifiedAt);
+    if (requiresForeignPhone) {
+      if (!user?.phone) {
+        throw new BadRequestException(
+          'Add a foreign mobile number before submitting for verification',
+        );
+      }
+      if (user.phoneReviewStatus === MediaReviewStatus.rejected) {
+        throw new BadRequestException(
+          'Update your foreign mobile number after rejection before resubmitting',
+        );
+      }
+    }
+
     const photos = await this.prisma.profilePhoto.findMany({
       where: { profileId: profile.id },
     });
@@ -211,15 +269,22 @@ export class MediaService {
     const requiredDocs = nidDocuments.filter(
       (doc) => doc.subject === requiredSubject,
     );
+    const passport = profile.identityDocumentKind === IdentityDocumentKind.passport;
+    const idLabel = passport ? 'passport copy' : 'NID';
 
     if (!requiredDocs.some((doc) => doc.side === NidDocumentSide.front)) {
       throw new BadRequestException(
         onBehalf
-          ? 'Creator NID front side is required'
-          : 'NID front side is required',
+          ? `Creator ${idLabel} (front) is required`
+          : passport
+            ? 'Passport copy is required'
+            : 'NID front side is required',
       );
     }
-    if (!requiredDocs.some((doc) => doc.side === NidDocumentSide.back)) {
+    if (
+      identityDocumentRequiresBack(profile.identityDocumentKind) &&
+      !requiredDocs.some((doc) => doc.side === NidDocumentSide.back)
+    ) {
       throw new BadRequestException(
         onBehalf
           ? 'Creator NID back side is required'
@@ -246,9 +311,17 @@ export class MediaService {
     const verifiedAt = onBehalf
       ? profile.creatorNidVerifiedAt
       : profile.nidVerifiedAt;
-    const allRequiredNidPending = requiredDocs.every(
-      (doc) => doc.status === MediaReviewStatus.pending,
+    const requiredSides = identityDocumentRequiresBack(
+      profile.identityDocumentKind,
+    )
+      ? [NidDocumentSide.front, NidDocumentSide.back]
+      : [NidDocumentSide.front];
+    const requiredSideDocs = requiredDocs.filter((doc) =>
+      requiredSides.includes(doc.side),
     );
+    const allRequiredNidPending =
+      requiredSideDocs.length === requiredSides.length &&
+      requiredSideDocs.every((doc) => doc.status === MediaReviewStatus.pending);
 
     if (
       profile.profileBiodataReviewStatus === MediaReviewStatus.approved &&
@@ -337,6 +410,29 @@ export class MediaService {
           submitted: true,
           profileBiodataReviewStatus: updated.profileBiodataReviewStatus,
         };
+      }
+
+      // Abroad: biodata/ID/photo already approved; only foreign phone awaits staff.
+      if (
+        requiresForeignPhone &&
+        user?.phone &&
+        user.phoneReviewStatus === MediaReviewStatus.pending
+      ) {
+        const hasRejectedPhoto = photos.some(
+          (photo) => photo.status === MediaReviewStatus.rejected,
+        );
+        if (!hasRejectedPhoto) {
+          this.invalidateMediaSummaryCache(userId);
+          void this.staffNotifications.notifyForeignPhoneSubmission({
+            profileId: profile.id,
+            profileCode: profile.profileCode,
+          });
+          return {
+            submitted: true,
+            profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+            message: 'Foreign mobile is queued for staff review',
+          };
+        }
       }
 
       throw new BadRequestException(
@@ -532,6 +628,15 @@ export class MediaService {
     ) {
       throw new BadRequestException(
         'Creator NID is only required for on-behalf profiles',
+      );
+    }
+
+    if (
+      profile.identityDocumentKind === IdentityDocumentKind.passport &&
+      side === NidDocumentSide.back
+    ) {
+      throw new BadRequestException(
+        'Passport copy uses a single upload — switch to NID if you need front and back',
       );
     }
 
@@ -802,6 +907,7 @@ export class MediaService {
     profile: {
       nidVerifiedAt: Date | null;
       creatorNidVerifiedAt: Date | null;
+      identityDocumentKind?: IdentityDocumentKind;
     },
     documents: {
       side: NidDocumentSide;
@@ -823,18 +929,19 @@ export class MediaService {
     }
     const front = scoped.find((doc) => doc.side === NidDocumentSide.front);
     const back = scoped.find((doc) => doc.side === NidDocumentSide.back);
-    if (!front || !back) return 'not_submitted';
+    const needsBack = identityDocumentRequiresBack(profile.identityDocumentKind);
+    if (!front || (needsBack && !back)) return 'not_submitted';
 
     if (
       front.status === MediaReviewStatus.approved &&
-      back.status === MediaReviewStatus.approved
+      (!needsBack || back?.status === MediaReviewStatus.approved)
     ) {
       return 'verified';
     }
 
     if (
       front.status === MediaReviewStatus.pending ||
-      back.status === MediaReviewStatus.pending
+      (needsBack && back?.status === MediaReviewStatus.pending)
     ) {
       return 'pending';
     }

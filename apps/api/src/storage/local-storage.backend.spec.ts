@@ -37,8 +37,10 @@ describe('LocalStorageBackend.deletePrefix', () => {
     mkdirSync(nidDir, { recursive: true });
     mkdirSync(messagesDir, { recursive: true });
     writeFileSync(join(photosDir, 'shot.jpg'), 'orig');
-    writeFileSync(join(photosDir, 'shot.thumb.jpg'), 'thumb');
-    writeFileSync(join(photosDir, 'shot.display.jpg'), 'display');
+    writeFileSync(join(photosDir, 'shot.thumb.webp'), 'thumb');
+    writeFileSync(join(photosDir, 'shot.display.webp'), 'display');
+    writeFileSync(join(photosDir, 'shot.thumb.jpg'), 'legacy-thumb');
+    writeFileSync(join(photosDir, 'shot.display.jpg'), 'legacy-display');
     writeFileSync(join(nidDir, 'front.pdf'), 'nid');
     writeFileSync(join(messagesDir, 'chat.webp'), 'msg');
 

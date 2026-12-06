@@ -120,6 +120,8 @@ export default function AdminPage() {
       .finally(() => setLoading(false));
   }, [router, loadOptions]);
 
+  const deepLinkProfileId = searchParams.get("profileId")?.trim() || null;
+
   useEffect(() => {
     const tab = searchParams.get("tab");
     const validTabs: AdminTab[] = [
@@ -136,10 +138,14 @@ export default function AdminPage() {
       "interests",
       "deletions",
     ];
+    if (deepLinkProfileId) {
+      setActiveTab("profiles");
+      return;
+    }
     if (tab && validTabs.includes(tab as AdminTab)) {
       setActiveTab(tab as AdminTab);
     }
-  }, [searchParams]);
+  }, [searchParams, deepLinkProfileId]);
 
   useEffect(() => {
     if (!selectedCategory || !authorized) return;
@@ -280,11 +286,23 @@ export default function AdminPage() {
     <div className="min-h-screen bg-gradient-to-b from-zinc-50 to-white px-4 py-10">
       <div className="mx-auto max-w-6xl space-y-6">
         <div>
-          <Link href="/admin/home" className="text-sm font-medium text-rose-700 hover:underline">
+          <Link
+            href={fullAdmin ? "/admin/home" : "/verification/home"}
+            className="text-sm font-medium text-rose-700 hover:underline"
+          >
             {tc("home")}
           </Link>
-          <h1 className="mt-1 text-2xl font-bold text-zinc-900">{t("title")}</h1>
-          <p className="text-sm text-zinc-600">{t("subtitle")}</p>
+          <h1 className="mt-1 text-2xl font-bold text-zinc-900">
+            {fullAdmin ? t("title") : t("enquiryTitle")}
+          </h1>
+          <p className="text-sm text-zinc-600">
+            {fullAdmin ? t("subtitle") : t("enquirySubtitle")}
+          </p>
+          {!fullAdmin ? (
+            <p className="mt-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-950">
+              {t("enquiryOnlyBanner")}
+            </p>
+          ) : null}
         </div>
 
         {message && (
@@ -350,6 +368,7 @@ export default function AdminPage() {
             canManageMembership={fullAdmin}
             canEditBiodata={fullAdmin}
             currentUserId={currentUserId}
+            initialProfileId={deepLinkProfileId}
           />
         ) : activeTab === "biodataExport" ? (
           <AdminBiodataExportPanel onError={setError} onMessage={setMessage} />

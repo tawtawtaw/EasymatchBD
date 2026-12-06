@@ -13,6 +13,7 @@ import {
   shouldSignOutAfterStaffLoadError,
 } from "@/lib/staff-dashboard-load-error";
 import { AdminPaymentsRecentSection } from "@/components/AdminPaymentsRecentSection";
+import { getStaffAlertsSummary } from "@/lib/staff-alerts";
 
 export function AdminHomeDashboard() {
   const router = useRouter();
@@ -24,6 +25,7 @@ export function AdminHomeDashboard() {
   const [loading, setLoading] = useState(true);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [completionPercent, setCompletionPercent] = useState(100);
+  const [verificationPending, setVerificationPending] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,10 +41,14 @@ export function AdminHomeDashboard() {
 
     async function load() {
       try {
-        const bootstrap = await getProfileEditorBootstrap(token!);
+        const [bootstrap, alerts] = await Promise.all([
+          getProfileEditorBootstrap(token!),
+          getStaffAlertsSummary(token!),
+        ]);
         if (cancelled) return;
         setDisplayName(resolveStaffDisplayName(bootstrap.profile));
         setCompletionPercent(bootstrap.completionPercent ?? 100);
+        setVerificationPending(alerts.verificationPending);
       } catch (err) {
         if (cancelled) return;
         handleStaffDashboardLoadError(err, () => router.replace("/auth"));
@@ -186,13 +192,36 @@ export function AdminHomeDashboard() {
             </h1>
             <p className="mt-2 max-w-2xl text-base text-zinc-600">{t("subtitle")}</p>
           </div>
-          <Link
-            href="/admin"
-            className="inline-flex rounded-xl bg-zinc-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-zinc-800"
-          >
-            {t("openPortal")} →
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/admin"
+              className="inline-flex rounded-xl bg-zinc-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-zinc-800"
+            >
+              {t("openPortal")} →
+            </Link>
+            <Link
+              href="/verification"
+              className="inline-flex rounded-xl bg-rose-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-800"
+            >
+              {t("openVerification")} →
+            </Link>
+          </div>
         </header>
+
+        <section className="mt-8">
+          <Link
+            href="/verification"
+            className="block max-w-md rounded-2xl border border-rose-200 border-l-4 border-l-rose-500 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <p className="text-4xl font-bold text-zinc-900">{verificationPending}</p>
+            <p className="mt-1 text-sm font-medium text-zinc-600">
+              {t("stats.verificationPending")}
+            </p>
+            <p className="mt-3 text-sm text-rose-800">
+              {t("stats.verificationPendingHint")} →
+            </p>
+          </Link>
+        </section>
 
         {completionPercent < 100 ? (
           <section className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4">

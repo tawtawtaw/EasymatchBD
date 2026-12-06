@@ -1,7 +1,11 @@
-import { EASYMATCH_API_URL } from "@easymatch/shared";
 import { dedupeRequest } from "@/lib/api";
+import { getApiBaseUrl } from "@/lib/api-base-url";
+import { apiFetch, readJsonResponse } from "@/lib/parse-response";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
+
 const EXPORT_DEDUPE_TTL_MS = 30_000;
 
 export type BiodataAuditVerificationMeta = {
@@ -48,19 +52,6 @@ export type BiodataExportPayload = {
   verification?: BiodataAuditVerificationMeta;
 };
 
-async function parseResponse<T>(res: Response): Promise<T> {
-  const data = (await res.json()) as T & {
-    message?: string | string[];
-  };
-  if (!res.ok) {
-    const message = Array.isArray(data.message)
-      ? data.message.join(", ")
-      : data.message || "Request failed";
-    throw new Error(message);
-  }
-  return data;
-}
-
 export async function fetchBiodataExport(
   token: string,
   level: number,
@@ -68,13 +59,13 @@ export async function fetchBiodataExport(
   return dedupeRequest(
     `biodata-export:${token}:${level}`,
     async () => {
-      const res = await fetch(
-        `${API_URL}/profiles/me/biodata-export?level=${level}`,
+      const res = await apiFetch(
+        `${apiUrl()}/profiles/me/biodata-export?level=${level}`,
         {
           headers: { Authorization: `Bearer ${token}` },
         },
       );
-      return parseResponse<BiodataExportPayload>(res);
+      return readJsonResponse<BiodataExportPayload>(res);
     },
     EXPORT_DEDUPE_TTL_MS,
   );

@@ -1,12 +1,25 @@
-import { EASYMATCH_API_URL } from "@easymatch/shared";
+import { getApiBaseUrl } from "@/lib/api-base-url";
+import { apiFetch, readJsonResponse } from "@/lib/parse-response";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
 
-export type AdminInterestFilter = "all" | "pending" | "connected" | "declined";
+export type AdminInterestFilter =
+  | "all"
+  | "pending"
+  | "connected"
+  | "declined"
+  | "ended"
+  | "level0"
+  | "level1"
+  | "level2"
+  | "level3"
+  | "pending_upgrade";
 
 export type AdminInterestLeg = {
   id: string;
-  status: "pending" | "accepted" | "declined";
+  status: "pending" | "accepted" | "declined" | "ended";
   createdAt: string;
   respondedAt: string | null;
 };
@@ -28,6 +41,7 @@ export type AdminConnectionSummary = {
   pendingUpgradeLevel: number | null;
   pendingUpgradeByUserId: string | null;
   pendingUpgradeByName: string | null;
+  endedAt: string | null;
   updatedAt: string;
 };
 
@@ -39,6 +53,7 @@ export type AdminInterestSummary = {
   pending: number;
   declined: number;
   pendingUpgrade: number;
+  ended: number;
 };
 
 export type AdminRelationshipRow = {
@@ -50,20 +65,6 @@ export type AdminRelationshipRow = {
   relationshipLevel: number;
   lastActivityAt: string;
 };
-
-async function parseResponse<T>(res: Response): Promise<T> {
-  const data = (await res.json()) as T & {
-    message?: string | string[];
-    statusCode?: number;
-  };
-  if (!res.ok) {
-    const message = Array.isArray(data.message)
-      ? data.message.join(", ")
-      : data.message || "Request failed";
-    throw new Error(message);
-  }
-  return data;
-}
 
 function authHeaders(token: string) {
   return {
@@ -90,12 +91,12 @@ export async function listAdminInterests(
   }
 
   const query = search.toString();
-  const res = await fetch(
-    `${API_URL}/admin/interests${query ? `?${query}` : ""}`,
+  const res = await apiFetch(
+    `${apiUrl()}/admin/interests${query ? `?${query}` : ""}`,
     { headers: authHeaders(token) },
   );
 
-  return parseResponse<{
+  return readJsonResponse<{
     items: AdminRelationshipRow[];
     total: number;
     page: number;

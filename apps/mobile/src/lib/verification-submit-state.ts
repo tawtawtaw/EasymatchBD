@@ -99,6 +99,15 @@ export function nidNeedsResubmit(media: ProfileMedia) {
   );
 }
 
+export function isAwaitingForeignPhoneReview(media: ProfileMedia) {
+  return (
+    Boolean(media.requiresForeignPhone) &&
+    media.phoneReviewStatus === "pending" &&
+    media.profileBiodataReviewStatus === "approved" &&
+    !media.isVerified
+  );
+}
+
 export function computeVerificationSubmitState(
   media: ProfileMedia,
   options?: { biodataComplete?: boolean },
@@ -107,6 +116,7 @@ export function computeVerificationSubmitState(
   const biodataRejected = media.profileBiodataReviewStatus === "rejected";
   const biodataPending = media.profileBiodataReviewStatus === "pending";
   const nidRejected = requiredNidStatus(media) === "rejected";
+  const awaitingForeignPhoneReview = isAwaitingForeignPhoneReview(media);
   const canResubmit =
     packageComplete &&
     !nidRejected &&
@@ -118,13 +128,17 @@ export function computeVerificationSubmitState(
     !biodataPending &&
     !nidRejected &&
     options?.biodataComplete !== false;
-  const isPendingReview = biodataPending && !canResubmit && !canSubmitVerifiedAmendment;
+  const isPendingReview =
+    (biodataPending || awaitingForeignPhoneReview) &&
+    !canResubmit &&
+    !canSubmitVerifiedAmendment;
 
   return {
     packageComplete,
     biodataRejected,
     biodataPending,
     nidRejected,
+    awaitingForeignPhoneReview,
     canResubmit,
     canSubmitVerifiedAmendment,
     isPendingReview,
@@ -132,6 +146,7 @@ export function computeVerificationSubmitState(
       packageComplete &&
       !media.isVerified &&
       !biodataPending &&
+      !awaitingForeignPhoneReview &&
       !canResubmit &&
       !nidRejected,
   };

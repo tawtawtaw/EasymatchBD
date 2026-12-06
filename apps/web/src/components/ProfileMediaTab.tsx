@@ -19,6 +19,8 @@ import {
   photoFileUrl,
   ProfileMedia,
   ProfilePhoto,
+  setContactPhone,
+  setIdentityDocumentKind,
   setPrimaryPhoto,
   uploadNidDocument,
   submitForVerification,
@@ -41,6 +43,7 @@ import {
   computeVerificationSubmitState,
   isVerificationPackageComplete,
 } from "@/lib/verification-submit-state";
+import { rejectionMessageForSummaryItem } from "@/lib/verification-feedback";
 import {
   clearProfileAmendmentDirty,
   isProfileAmendmentDirty,
@@ -53,6 +56,35 @@ const VERIFICATION_SUBMITTED_KEY = "easymatch_verification_submitted";
 
 function isPackageComplete(media: ProfileMedia) {
   return isVerificationPackageComplete(media);
+}
+
+function resolveLocalNidStatus(
+  kind: "nid" | "passport",
+  documents: ProfileMedia["nidDocuments"],
+  subject: NidDocumentSubject,
+  verifiedAt: string | null,
+): NidStatus {
+  if (verifiedAt) return "verified";
+  const scoped = documents.filter((doc) => doc.subject === subject);
+  if (scoped.length === 0) return "not_submitted";
+  if (scoped.some((doc) => doc.status === "rejected")) return "rejected";
+  const front = scoped.find((doc) => doc.side === "front");
+  const back = scoped.find((doc) => doc.side === "back");
+  const needsBack = kind !== "passport";
+  if (!front || (needsBack && !back)) return "not_submitted";
+  if (
+    front.status === "approved" &&
+    (!needsBack || back?.status === "approved")
+  ) {
+    return "verified";
+  }
+  if (
+    front.status === "pending" ||
+    (needsBack && back?.status === "pending")
+  ) {
+    return "pending";
+  }
+  return "not_submitted";
 }
 
 type ProfileMediaTabProps = {
@@ -256,6 +288,8 @@ export function ProfileMediaTab({
   const [media, setMedia] = useState<ProfileMedia | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [contactPhoneDraft, setContactPhoneDraft] = useState("");
+  const [savingPhone, setSavingPhone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [dismissingAlerts, setDismissingAlerts] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
@@ -291,9 +325,74 @@ export function ProfileMediaTab({
     if (!token) return;
     const data = await getProfileMedia(token, { forceFresh });
     setMedia(data);
+    setContactPhoneDraft(data.contactPhone ?? "");
     onMediaChange?.(data);
     return data;
   }, [onMediaChange]);
+
+  async function handleSaveContactPhone() {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+    setSavingPhone(true);
+    try {
+      await setContactPhone(token, contactPhoneDraft);
+      await loadMedia(true);
+      onMessage(t("foreignPhoneSaved"));
+      onError(null);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Failed to save phone");
+    } finally {
+      setSavingPhone(false);
+    }
+  }
+
+  async function handleIdentityKindChange(kind: "nid" | "passport") {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token || !media || media.identityDocumentKind === kind) return;
+
+    const previous = media;
+    const nextDocs =
+      kind === "passport"
+        ? media.nidDocuments.filter((doc) => doc.side !== "back")
+        : media.nidDocuments;
+    const optimistic: ProfileMedia = {
+      ...media,
+      identityDocumentKind: kind,
+      nidDocuments: nextDocs,
+      nidStatus: resolveLocalNidStatus(
+        kind,
+        nextDocs,
+        "member",
+        media.nidVerifiedAt,
+      ),
+      creatorNidStatus:
+        media.creatorNidStatus == null
+          ? null
+          : resolveLocalNidStatus(
+              kind,
+              nextDocs,
+              "creator",
+              media.creatorNidVerifiedAt,
+            ),
+    };
+    setMedia(optimistic);
+    onMediaChange?.(optimistic);
+    setUploading("identity-kind");
+
+    try {
+      await setIdentityDocumentKind(token, kind);
+      // Refresh in background for accurate status; UI already shows the new kind.
+      void loadMedia(true).catch(() => undefined);
+      onMessage(t("identityKindSaved"));
+      onError(null);
+    } catch (err) {
+      setMedia(previous);
+      onMediaChange?.(previous);
+      onError(err instanceof Error ? err.message : "Failed to update ID type");
+    } finally {
+      setUploading(null);
+    }
+  }
 
   useEffect(() => {
     setAmendmentDirty(isProfileAmendmentDirty());
@@ -596,13 +695,24 @@ export function ProfileMediaTab({
     if (!biodataComplete) {
       missing.push(t("biodataIncomplete"));
     }
+    const passport = media.identityDocumentKind === "passport";
     if (!requiredDocs.some((d) => d.side === "front")) {
       missing.push(
-        onBehalf ? t("creatorNidFront") : t("nidFront"),
+        onBehalf
+          ? t("creatorNidFront")
+          : passport
+            ? t("passportCopy")
+            : t("nidFront"),
       );
     }
-    if (!requiredDocs.some((d) => d.side === "back")) {
+    if (!passport && !requiredDocs.some((d) => d.side === "back")) {
       missing.push(onBehalf ? t("creatorNidBack") : t("nidBack"));
+    }
+    if (
+      media.requiresForeignPhone &&
+      (!media.contactPhone || media.phoneReviewStatus === "rejected")
+    ) {
+      missing.push(t("foreignPhone"));
     }
 
     if (missing.length > 0) {
@@ -699,6 +809,8 @@ export function ProfileMediaTab({
     status,
     lockedAt,
     required,
+    sides = ["front", "back"],
+    frontTitle,
   }: {
     subject: NidDocumentSubject;
     title: string;
@@ -706,6 +818,8 @@ export function ProfileMediaTab({
     status: NidStatus;
     lockedAt: string | null | undefined;
     required: boolean;
+    sides?: NidDocumentSide[];
+    frontTitle?: string;
   }) {
     const docs = docsForSubject(subject);
     const nidFront = docs.find((d) => d.side === "front");
@@ -729,15 +843,19 @@ export function ProfileMediaTab({
           </p>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          {(["front", "back"] as NidDocumentSide[]).map((side) => {
+        <div className={`grid gap-4 ${sides.length > 1 ? "sm:grid-cols-2" : ""}`}>
+          {sides.map((side) => {
             const doc = side === "front" ? nidFront : nidBack;
             const uploadKey = `${subject}-${side}`;
             return (
               <UploadCard
                 key={`${subject}-${side}`}
                 required={required}
-                title={side === "front" ? t("nidFront") : t("nidBack")}
+                title={
+                  side === "front"
+                    ? (frontTitle ?? t("nidFront"))
+                    : t("nidBack")
+                }
                 hint={t("nidSideHint")}
                 accept={NID_ACCEPT}
                 disabled={nidLocked}
@@ -816,6 +934,7 @@ export function ProfileMediaTab({
         isPendingReview: false,
         readyToSubmit: false,
         nidRejected: false,
+        awaitingForeignPhoneReview: false,
       };
   const {
     packageComplete,
@@ -824,6 +943,7 @@ export function ProfileMediaTab({
     readyToSubmit,
     nidRejected,
     canSubmitVerifiedAmendment,
+    awaitingForeignPhoneReview,
   } = submitState;
   const isVerified = Boolean(media?.isVerified);
   const awaitingReview =
@@ -833,6 +953,18 @@ export function ProfileMediaTab({
     readyToSubmit ||
     (canResubmit && !submittedAck) ||
     canSubmitVerifiedAmendment;
+  const foreignPhoneBlocking =
+    Boolean(media?.requiresForeignPhone) &&
+    (!media?.contactPhone || media.phoneReviewStatus === "rejected");
+  const foreignPhoneRejectionMessage =
+    media?.phoneReviewStatus === "rejected" && media.verificationFeedback
+      ? rejectionMessageForSummaryItem(media.verificationFeedback.alerts, {
+          category: "phone",
+          labelKey: "foreignPhone",
+          status: "rejected",
+          needsAction: true,
+        })
+      : null;
   const submitDisabled =
     submitting ||
     Boolean(uploading) ||
@@ -847,6 +979,76 @@ export function ProfileMediaTab({
   else if (canSubmitVerifiedAmendment) submitLabel = t("submitExtraPhotos");
   else if (canResubmit) submitLabel = t("resubmitForReview");
   else if (isVerified) submitLabel = t("verifiedButton");
+
+  const foreignPhoneSection =
+    media?.requiresForeignPhone ? (
+      <section
+        id="foreign-phone"
+        className={`space-y-3 rounded-xl border p-4 sm:p-5 ${
+          foreignPhoneBlocking
+            ? "border-amber-300 bg-amber-50"
+            : "border-zinc-200 bg-white"
+        }`}
+      >
+        <h2 className="text-lg font-bold text-zinc-900">{t("foreignPhoneTitle")}</h2>
+        <p className="text-sm text-zinc-700">{t("foreignPhoneHint")}</p>
+        {foreignPhoneBlocking ? (
+          <p className="text-sm font-semibold text-amber-950">
+            {t("foreignPhoneRequiredForSubmit")}
+          </p>
+        ) : null}
+        {awaitingForeignPhoneReview ? (
+          <p className="text-sm font-semibold text-amber-950">
+            {t("foreignPhoneAwaitingReview")}
+          </p>
+        ) : null}
+        {media.phoneReviewStatus === "approved" ? (
+          <p className="text-sm text-zinc-600">{t("foreignPhoneChangeHint")}</p>
+        ) : null}
+        {media.phoneReviewStatus ? (
+          <span
+            className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${statusBadgeClass(media.phoneReviewStatus)}`}
+          >
+            {t(
+              `reviewStatus.${media.phoneReviewStatus}` as
+                | "pending"
+                | "approved"
+                | "rejected",
+            )}
+          </span>
+        ) : null}
+        {foreignPhoneRejectionMessage ? (
+          <div className="rounded-md border border-red-200 bg-white/80 px-3 py-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-red-900/80">
+              {t("officerFeedbackLabel")}
+            </p>
+            <p className="mt-1 whitespace-pre-wrap text-sm text-red-950">
+              {foreignPhoneRejectionMessage}
+            </p>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <label className="block flex-1 space-y-2">
+            <span className="field-label">{t("foreignPhone")}</span>
+            <input
+              type="tel"
+              value={contactPhoneDraft}
+              onChange={(e) => setContactPhoneDraft(e.target.value)}
+              placeholder={t("foreignPhonePlaceholder")}
+              className="field-input px-4 py-3"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={savingPhone || !contactPhoneDraft.trim()}
+            onClick={() => void handleSaveContactPhone()}
+            className="rounded-lg bg-rose-700 px-4 py-3 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+          >
+            {savingPhone ? t("foreignPhoneSaving") : t("foreignPhoneSave")}
+          </button>
+        </div>
+      </section>
+    ) : null;
 
   const submitButton = (
     <button
@@ -914,6 +1116,8 @@ export function ProfileMediaTab({
           dismissing={dismissingAlerts}
         />
       )}
+
+      {foreignPhoneSection}
 
       {(readyToSubmit || canSubmitVerifiedAmendment) && (
         <section className="rounded-xl border-2 border-rose-300 bg-rose-50 p-4 sm:p-5">
@@ -1080,22 +1284,83 @@ export function ProfileMediaTab({
         </UploadCard>
       </section>
 
+      {media &&
+      media.allowsPassportIdentity &&
+      !media.nidVerifiedAt &&
+      !media.creatorNidVerifiedAt ? (
+        <section className="space-y-3 border-t border-zinc-200 pt-6">
+          <h2 className="text-lg font-bold text-zinc-900">{t("identityKindTitle")}</h2>
+          <p className="text-sm text-zinc-600">{t("identityKindHint")}</p>
+          <div className="flex rounded-xl border border-zinc-200 bg-zinc-50 p-1 text-sm font-semibold">
+            <button
+              type="button"
+              disabled={uploading === "identity-kind"}
+              onClick={() => void handleIdentityKindChange("nid")}
+              className={`flex-1 rounded-lg px-3 py-2 transition ${
+                media.identityDocumentKind === "nid"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              {t("identityKindNid")}
+            </button>
+            <button
+              type="button"
+              disabled={uploading === "identity-kind"}
+              onClick={() => void handleIdentityKindChange("passport")}
+              className={`flex-1 rounded-lg px-3 py-2 transition ${
+                media.identityDocumentKind === "passport"
+                  ? "bg-white text-zinc-950 shadow-sm"
+                  : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              {t("identityKindPassport")}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {onBehalf
         ? renderNidSection({
             subject: "creator",
             title: t("creatorNidTitle"),
-            hint: t("creatorNidHint"),
+            hint:
+              media?.identityDocumentKind === "passport"
+                ? t("creatorPassportHint")
+                : t("creatorNidHint"),
             status: media?.creatorNidStatus ?? "not_submitted",
             lockedAt: media?.creatorNidVerifiedAt,
             required: true,
+            sides:
+              media?.identityDocumentKind === "passport"
+                ? ["front"]
+                : ["front", "back"],
+            frontTitle:
+              media?.identityDocumentKind === "passport"
+                ? t("passportCopy")
+                : undefined,
           })
         : renderNidSection({
             subject: "member",
-            title: t("nidTitle"),
-            hint: t("nidHint"),
+            title:
+              media?.identityDocumentKind === "passport"
+                ? t("passportTitle")
+                : t("nidTitle"),
+            hint:
+              media?.identityDocumentKind === "passport"
+                ? t("passportHint")
+                : t("nidHint"),
             status: media?.nidStatus ?? "not_submitted",
             lockedAt: media?.nidVerifiedAt,
             required: true,
+            sides:
+              media?.identityDocumentKind === "passport"
+                ? ["front"]
+                : ["front", "back"],
+            frontTitle:
+              media?.identityDocumentKind === "passport"
+                ? t("passportCopy")
+                : undefined,
           })}
 
       {onBehalf
@@ -1106,6 +1371,10 @@ export function ProfileMediaTab({
             status: media?.nidStatus ?? "not_submitted",
             lockedAt: media?.nidVerifiedAt,
             required: false,
+            sides:
+              media?.identityDocumentKind === "passport"
+                ? ["front"]
+                : ["front", "back"],
           })
         : null}
 
@@ -1146,6 +1415,14 @@ export function ProfileMediaTab({
           </ul>
         )}
         <div className="mt-4">{submitButton}</div>
+        {foreignPhoneBlocking ? (
+          <p className="mt-3 text-sm font-medium text-amber-950">
+            {t("foreignPhoneRequiredForSubmit")}{" "}
+            <a href="#foreign-phone" className="underline">
+              {t("foreignPhoneJump")}
+            </a>
+          </p>
+        ) : null}
         {nidRejected ? (
           <p className="mt-3 text-sm text-amber-900">{t("submitRejectedNid")}</p>
         ) : null}

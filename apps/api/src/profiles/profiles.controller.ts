@@ -19,6 +19,8 @@ import { UpdatePersonalDto } from './dto/update-personal.dto';
 import { UpdateMaritalDto } from './dto/update-marital.dto';
 import { UpdateStaffDto } from './dto/update-staff.dto';
 import { SetCreationIntentDto } from './dto/set-creation-intent.dto';
+import { SetContactPhoneDto } from './dto/set-contact-phone.dto';
+import { SetIdentityDocumentKindDto } from './dto/set-identity-document-kind.dto';
 import { DropdownsService } from '../dropdowns/dropdowns.service';
 import { PrivacyFieldsService } from '../privacy/privacy-fields.service';
 import { ProfilesService } from './profiles.service';
@@ -74,6 +76,26 @@ export class ProfilesController {
       throw new ForbiddenException('Staff accounts cannot set member creation intent');
     }
     return this.profilesService.setCreationIntent(user.id, dto);
+  }
+
+  @Put('me/contact-phone')
+  @UseGuards(JwtAuthGuard)
+  setContactPhone(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: SetContactPhoneDto,
+  ) {
+    this.assertMemberProfile(user);
+    return this.profilesService.setContactPhone(user.id, dto.phone);
+  }
+
+  @Put('me/identity-document-kind')
+  @UseGuards(JwtAuthGuard)
+  setIdentityDocumentKind(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: SetIdentityDocumentKindDto,
+  ) {
+    this.assertMemberProfile(user);
+    return this.profilesService.setIdentityDocumentKind(user.id, dto.kind);
   }
 
   @Get('me/biodata-export')

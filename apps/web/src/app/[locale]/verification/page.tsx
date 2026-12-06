@@ -14,14 +14,18 @@ import { useMounted } from "@/hooks/use-mounted";
 import { isOtherGalleryPhoto, isSuperAdminRole } from "@easymatch/shared";
 import {
   fetchVerificationBlob,
+  getPhoneQueue,
   getVerificationQueue,
   getVerificationSubmission,
   isOfficerRole,
   officerNidUrl,
   officerPhotoUrl,
+  removeOtherPhoto,
   reviewNid,
+  reviewPhone,
   reviewPhoto,
   reviewProfileBiodata,
+  type PhoneQueueItem,
   type VerificationQueueFilters,
   VerificationQueueItem,
   VerificationSubmission,
@@ -46,7 +50,8 @@ type RejectTarget =
       gallerySortOrder?: number;
     }
   | { kind: "biodata" }
-  | { kind: "nid"; subject: "member" | "creator" };
+  | { kind: "nid"; subject: "member" | "creator" }
+  | { kind: "phone"; userId: string };
 
 export default function VerificationPage() {
   const router = useRouter();
@@ -56,6 +61,7 @@ export default function VerificationPage() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [queue, setQueue] = useState<VerificationQueueItem[]>([]);
+  const [phoneQueue, setPhoneQueue] = useState<PhoneQueueItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [submission, setSubmission] = useState<VerificationSubmission | null>(null);
   const [dropdowns, setDropdowns] = useState<DropdownMap>({});
@@ -82,11 +88,12 @@ export default function VerificationPage() {
   const loadQueue = useCallback(async (filters?: VerificationQueueFilters) => {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
     if (!token) return;
-    const items = await getVerificationQueue(
-      token,
-      filters ?? appliedQueueFiltersRef.current,
-    );
+    const [items, phones] = await Promise.all([
+      getVerificationQueue(token, filters ?? appliedQueueFiltersRef.current),
+      getPhoneQueue(token).catch(() => [] as PhoneQueueItem[]),
+    ]);
     setQueue(items);
+    setPhoneQueue(phones);
     setSelectedId((current) => {
       if (items.length === 0) return null;
       if (current && items.some((item) => item.profileId === current)) {
@@ -198,6 +205,23 @@ export default function VerificationPage() {
     }
   }
 
+  async function handleRemoveOtherPhoto(photoId: string) {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+    if (!window.confirm(t("removeOtherPhotoConfirm"))) return;
+    setActing(`remove-${photoId}`);
+    setError(null);
+    try {
+      await removeOtherPhoto(token, photoId);
+      setMessage(t("photoRemoved"));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Remove failed");
+    } finally {
+      setActing(null);
+    }
+  }
+
   async function handleBiodataReview(
     decision: "approved" | "rejected",
     officerMessage?: string,
@@ -244,6 +268,28 @@ export default function VerificationPage() {
     }
   }
 
+  async function handlePhoneReview(
+    userId: string,
+    decision: "approved" | "rejected",
+    officerMessage?: string,
+  ) {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+    setActing(`phone-${decision}`);
+    setError(null);
+    try {
+      await reviewPhone(token, userId, decision, officerMessage);
+      setMessage(
+        t(decision === "approved" ? "phoneApproved" : "phoneRejected"),
+      );
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Review failed");
+    } finally {
+      setActing(null);
+    }
+  }
+
   async function confirmReject(officerMessage: string) {
     if (!rejectTarget) return;
     const target = rejectTarget;
@@ -254,6 +300,10 @@ export default function VerificationPage() {
     }
     if (target.kind === "biodata") {
       await handleBiodataReview("rejected", officerMessage);
+      return;
+    }
+    if (target.kind === "phone") {
+      await handlePhoneReview(target.userId, "rejected", officerMessage);
       return;
     }
     await handleNidReview("rejected", target.subject, officerMessage);
@@ -282,6 +332,12 @@ export default function VerificationPage() {
       return {
         title: t("rejectDialog.biodataTitle"),
         hint: t("rejectDialog.biodataHint"),
+      };
+    }
+    if (target.kind === "phone") {
+      return {
+        title: t("rejectDialog.phoneTitle"),
+        hint: t("rejectDialog.phoneHint"),
       };
     }
     return {
@@ -468,7 +524,16 @@ export default function VerificationPage() {
                         {item.profileCode}
                       </p>
                       <p className="text-xs text-zinc-600">{item.phone}</p>
+                      {item.email ? (
+                        <p className="text-xs text-zinc-600">{item.email}</p>
+                      ) : null}
                       <p className="mt-1 text-xs text-zinc-500">
+                        {item.phonePendingReview && t("phonePending")}
+                        {item.phonePendingReview &&
+                          (item.pendingPhotoCount > 0 ||
+                            item.nidReadyForReview ||
+                            item.biodataPending) &&
+                          " · "}
                         {item.pendingPhotoCount > 0 &&
                           t("pendingPhotos", { count: item.pendingPhotoCount })}
                         {item.pendingPhotoCount > 0 &&
@@ -487,6 +552,64 @@ export default function VerificationPage() {
                 ))}
               </ul>
             )}
+            {phoneQueue.length > 0 ? (
+              <div className="mt-6 space-y-2 border-t border-zinc-200 pt-4">
+                <h3 className="text-sm font-bold text-zinc-900">
+                  {t("phoneQueueTitle")}
+                </h3>
+                <p className="text-xs text-zinc-600">{t("phoneQueueHint")}</p>
+                <ul className="space-y-2">
+                  {phoneQueue.map((item) => (
+                    <li
+                      key={item.userId}
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm"
+                    >
+                      <p className="font-semibold text-zinc-900">
+                        {item.fullName || item.email || t("unnamed")}
+                      </p>
+                      <p className="font-mono text-xs text-zinc-700">{item.phone}</p>
+                      {item.email ? (
+                        <p className="text-xs text-zinc-600">{item.email}</p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {item.profileId ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedId(item.profileId);
+                              setEditingBiodata(false);
+                            }}
+                            className="text-xs font-medium text-rose-700 hover:underline"
+                          >
+                            {t("openProfile")}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={acting?.startsWith("phone-") ?? false}
+                          onClick={() =>
+                            void handlePhoneReview(item.userId, "approved")
+                          }
+                          className="rounded bg-emerald-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          {t("approvePhone")}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={acting?.startsWith("phone-") ?? false}
+                          onClick={() =>
+                            setRejectTarget({ kind: "phone", userId: item.userId })
+                          }
+                          className="rounded bg-red-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          {t("rejectPhone")}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </aside>
 
           <main className="min-w-0 overflow-x-hidden rounded-2xl border border-zinc-300 bg-white p-4 shadow-md sm:p-6">
@@ -504,15 +627,65 @@ export default function VerificationPage() {
                       </dd>
                     </div>
                     <div>
+                      <dt className="text-zinc-500">{t("email")}</dt>
+                      <dd className="font-semibold text-zinc-900">
+                        {submission.email || "—"}
+                      </dd>
+                    </div>
+                    <div>
                       <dt className="text-zinc-500">{t("phone")}</dt>
-                      <dd className="font-semibold text-zinc-900">{submission.phone}</dd>
+                      <dd className="font-semibold text-zinc-900">
+                        {submission.phone || "—"}
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-zinc-500">{t("phoneVerified")}</dt>
                       <dd className="font-semibold text-zinc-900">
-                        {submission.phoneVerifiedAt ? t("phoneVerifiedYes") : t("phoneVerifiedNo")}
+                        {submission.phoneReviewStatus === "pending"
+                          ? t("phonePending")
+                          : submission.phoneVerifiedAt
+                            ? t("phoneVerifiedYes")
+                            : t("phoneVerifiedNo")}
                       </dd>
                     </div>
+                    {submission.identityDocumentKind ? (
+                      <div>
+                        <dt className="text-zinc-500">{t("identityDocument")}</dt>
+                        <dd className="font-semibold text-zinc-900">
+                          {submission.identityDocumentKind === "passport"
+                            ? t("identityPassport")
+                            : t("identityNid")}
+                        </dd>
+                      </div>
+                    ) : null}
+                    {submission.phoneReviewStatus === "pending" &&
+                    submission.phone ? (
+                      <div className="md:col-span-2 flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={acting?.startsWith("phone-") ?? false}
+                          onClick={() =>
+                            void handlePhoneReview(submission.userId, "approved")
+                          }
+                          className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                        >
+                          {t("approvePhone")}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={acting?.startsWith("phone-") ?? false}
+                          onClick={() =>
+                            setRejectTarget({
+                              kind: "phone",
+                              userId: submission.userId,
+                            })
+                          }
+                          className="rounded-lg bg-red-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                        >
+                          {t("rejectPhone")}
+                        </button>
+                      </div>
+                    ) : null}
                     <div>
                       <dt className="text-zinc-500">{t("fullyVerified")}</dt>
                       <dd className="font-semibold text-zinc-900">
@@ -614,12 +787,18 @@ export default function VerificationPage() {
                   ) : (
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
                       {submission.photos.map((photo) => {
+                        const isOtherPhoto =
+                          photo.type === "gallery" &&
+                          isOtherGalleryPhoto(photo);
                         const photoLabel =
                           photo.type === "primary"
                             ? t("primaryPhoto")
-                            : isOtherGalleryPhoto(photo)
+                            : isOtherPhoto
                               ? t("otherPhoto")
                               : t("familyPhoto");
+                        const busy =
+                          acting === photo.id ||
+                          acting === `remove-${photo.id}`;
 
                         return (
                         <div
@@ -649,34 +828,52 @@ export default function VerificationPage() {
                               {t(`status.${photo.status}`)}
                             </span>
                           </div>
-                          {photo.status === "pending" && (
+                          {(photo.status === "pending" || isOtherPhoto) && (
                             <div className="mt-3 flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                disabled={acting === photo.id}
-                                onClick={() => handlePhotoReview(photo.id, "approved")}
-                                className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                              >
-                                {t("approve")}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={acting === photo.id}
-                                onClick={() =>
-                                  setRejectTarget({
-                                    kind: "photo",
-                                    photoId: photo.id,
-                                    photoType: photo.type,
-                                    gallerySortOrder:
-                                      photo.type === "gallery"
-                                        ? photo.sortOrder
-                                        : undefined,
-                                  })
-                                }
-                                className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                              >
-                                {t("reject")}
-                              </button>
+                              {photo.status === "pending" ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      handlePhotoReview(photo.id, "approved")
+                                    }
+                                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                  >
+                                    {t("approve")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setRejectTarget({
+                                        kind: "photo",
+                                        photoId: photo.id,
+                                        photoType: photo.type,
+                                        gallerySortOrder:
+                                          photo.type === "gallery"
+                                            ? photo.sortOrder
+                                            : undefined,
+                                      })
+                                    }
+                                    className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                  >
+                                    {t("reject")}
+                                  </button>
+                                </>
+                              ) : null}
+                              {isOtherPhoto ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleRemoveOtherPhoto(photo.id)
+                                  }
+                                  className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                                >
+                                  {t("remove")}
+                                </button>
+                              ) : null}
                             </div>
                           )}
                         </div>

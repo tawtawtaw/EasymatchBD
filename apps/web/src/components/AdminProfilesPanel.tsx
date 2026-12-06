@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { isOtherGalleryPhoto } from "@easymatch/shared";
 import { AuthenticatedBlobImage } from "@/components/AuthenticatedBlobImage";
 import { AdminBiodataEditForm } from "@/components/AdminBiodataEditForm";
 import { VerificationProfileDetails } from "@/components/VerificationProfileDetails";
@@ -21,6 +22,7 @@ import {
   fetchVerificationBlob,
   officerNidUrl,
   officerPhotoUrl,
+  removeOtherPhoto,
   type VerificationSubmission,
 } from "@/lib/verification";
 
@@ -32,6 +34,8 @@ type AdminProfilesPanelProps = {
   canManageMembership?: boolean;
   canEditBiodata?: boolean;
   currentUserId?: string | null;
+  /** Deep-link from Interests (etc.) — open this member with full admin biodata. */
+  initialProfileId?: string | null;
 };
 
 function display(value: string | null | undefined) {
@@ -59,6 +63,7 @@ export function AdminProfilesPanel({
   canManageMembership = false,
   canEditBiodata = false,
   currentUserId = null,
+  initialProfileId = null,
 }: AdminProfilesPanelProps) {
   const t = useTranslations("admin.profiles");
   const ts = useTranslations("staffProfile.fields");
@@ -91,6 +96,30 @@ export function AdminProfilesPanel({
   >(new Set());
   const [showDeleted, setShowDeleted] = useState(false);
   const [editingBiodata, setEditingBiodata] = useState(false);
+  const [removingPhotoId, setRemovingPhotoId] = useState<string | null>(null);
+
+  async function handleRemoveOtherPhoto(photoId: string) {
+    if (!memberDetail || !canEditBiodata) return;
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+    if (!window.confirm(tv("removeOtherPhotoConfirm"))) return;
+
+    setRemovingPhotoId(photoId);
+    onError(null);
+    try {
+      await removeOtherPhoto(token, photoId);
+      const refreshed = await getAdminMemberProfile(
+        token,
+        memberDetail.profileId,
+      );
+      setMemberDetail(refreshed);
+      onMessage?.(tv("photoRemoved"));
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Remove failed");
+    } finally {
+      setRemovingPhotoId(null);
+    }
+  }
 
   function updateSelectedMembership(userId: string, plan: string, isPaid: boolean) {
     setItems((prev) =>
@@ -156,6 +185,14 @@ export function AdminProfilesPanel({
           (item) => item.userId === current.userId,
         );
         if (stillVisible) return current;
+        // Keep deep-linked member open even if not on the current list page.
+        if (
+          initialProfileId &&
+          current.profileId &&
+          current.profileId === initialProfileId
+        ) {
+          return current;
+        }
         setMemberDetail(null);
         setStaffDetail(null);
         return null;
@@ -165,7 +202,15 @@ export function AdminProfilesPanel({
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, canRequestDeletion, kind, onError, page, showDeleted]);
+  }, [
+    appliedSearch,
+    canRequestDeletion,
+    initialProfileId,
+    kind,
+    onError,
+    page,
+    showDeleted,
+  ]);
 
   useEffect(() => {
     void loadList();
@@ -201,6 +246,61 @@ export function AdminProfilesPanel({
     },
     [onError],
   );
+
+  useEffect(() => {
+    const profileId = initialProfileId?.trim();
+    if (!profileId) return;
+
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+
+    let cancelled = false;
+    setDetailLoading(true);
+    onError(null);
+
+    void getAdminMemberProfile(token, profileId)
+      .then((detail) => {
+        if (cancelled) return;
+        const listItem: AdminProfileListItem = {
+          userId: detail.userId,
+          kind: "member",
+          role: "member",
+          phone: detail.phone,
+          email: detail.email ?? null,
+          isActive: true,
+          profileId: detail.profileId,
+          profileCode: detail.profileCode ?? null,
+          fullName: detail.personal.fullName,
+          designation: null,
+          officeDistrict: null,
+          isVerified: detail.isVerified,
+          subscriptionPlan: null,
+          isPaidMember: false,
+          updatedAt: new Date().toISOString(),
+        };
+        setSelected(listItem);
+        setMemberDetail(detail);
+        setStaffDetail(null);
+        setEditingBiodata(false);
+        if (detail.profileCode) {
+          setSearch(detail.profileCode);
+          setAppliedSearch(detail.profileCode);
+          setKind("member");
+          setPage(1);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        onError(err instanceof Error ? err.message : "Failed to load profile");
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialProfileId, onError]);
 
   const totalPages = Math.max(1, Math.ceil(total / 25));
 
@@ -483,7 +583,16 @@ export function AdminProfilesPanel({
                   <p className="text-xs font-medium text-zinc-700">
                     {item.kind === "staff"
                       ? t("loginEmail", { value: display(item.email) })
-                      : t("loginPhone", { value: display(item.phone) })}
+                      : [
+                          item.email
+                            ? t("loginEmail", { value: display(item.email) })
+                            : null,
+                          item.phone
+                            ? t("loginPhone", { value: display(item.phone) })
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || t("loginPhone", { value: "—" })}
                   </p>
                   <p className="text-xs text-zinc-500">
                     {item.kind === "member" && item.isVerified !== null
@@ -543,6 +652,12 @@ export function AdminProfilesPanel({
             </div>
 
             <dl className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm md:grid-cols-2 [&>*]:min-w-0">
+              <div>
+                <dt className="text-zinc-500">{t("loginEmailLabel")}</dt>
+                <dd className="font-semibold text-zinc-900">
+                  {display(memberDetail.email)}
+                </dd>
+              </div>
               <div>
                 <dt className="text-zinc-500">{t("loginPhoneLabel")}</dt>
                 <dd className="font-semibold text-zinc-900">
@@ -634,31 +749,59 @@ export function AdminProfilesPanel({
                   {tv("photosSection")}
                 </h3>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  {memberDetail.photos.map((photo) => (
-                    <div
-                      key={photo.id}
-                      className="rounded-xl border border-zinc-200 p-3"
-                    >
-                      {photo.mimeType.startsWith("image/") && (
-                        <AuthenticatedBlobImage
-                          token={localStorage.getItem(AUTH_TOKEN_KEY) ?? ""}
-                          path={officerPhotoUrl(
-                            memberDetail.profileId,
-                            photo.id,
-                            "display",
-                          )}
-                          alt={photo.type}
-                          fetchBlob={fetchVerificationBlob}
-                          className="mb-3 aspect-square w-full rounded-lg border border-zinc-200 object-cover"
-                        />
-                      )}
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusClass(photo.status)}`}
+                  {memberDetail.photos.map((photo) => {
+                    const isOtherPhoto =
+                      photo.type === "gallery" && isOtherGalleryPhoto(photo);
+                    const photoLabel =
+                      photo.type === "primary"
+                        ? tv("primaryPhoto")
+                        : isOtherPhoto
+                          ? tv("otherPhoto")
+                          : tv("familyPhoto");
+
+                    return (
+                      <div
+                        key={photo.id}
+                        className="rounded-xl border border-zinc-200 p-3"
                       >
-                        {tv(`status.${photo.status}`)}
-                      </span>
-                    </div>
-                  ))}
+                        {photo.mimeType.startsWith("image/") && (
+                          <AuthenticatedBlobImage
+                            token={localStorage.getItem(AUTH_TOKEN_KEY) ?? ""}
+                            path={officerPhotoUrl(
+                              memberDetail.profileId,
+                              photo.id,
+                              "display",
+                            )}
+                            alt={photoLabel}
+                            fetchBlob={fetchVerificationBlob}
+                            className="mb-3 aspect-square w-full rounded-lg border border-zinc-200 object-cover"
+                          />
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold uppercase text-zinc-500">
+                            {photoLabel}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusClass(photo.status)}`}
+                          >
+                            {tv(`status.${photo.status}`)}
+                          </span>
+                        </div>
+                        {canEditBiodata && isOtherPhoto ? (
+                          <button
+                            type="button"
+                            disabled={removingPhotoId === photo.id}
+                            onClick={() =>
+                              void handleRemoveOtherPhoto(photo.id)
+                            }
+                            className="mt-3 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                          >
+                            {tv("remove")}
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             ) : null}

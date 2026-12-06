@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
+import { AdminPairBiodataCompareModal } from "@/components/AdminPairBiodataCompareModal";
 import { AUTH_TOKEN_KEY } from "@/lib/api";
 import {
   listAdminInterests,
@@ -14,6 +15,20 @@ import {
 import { resolveMemberDistrict } from "@/lib/member-display";
 import { useMemberDropdowns } from "@/hooks/use-member-dropdowns";
 import type { DropdownMap } from "@/lib/api";
+
+function canComparePair(row: AdminRelationshipRow): boolean {
+  if (!row.memberA.profileId || !row.memberB.profileId) return false;
+  if (row.connection?.endedAt) return false;
+  const activeConnection = row.connection != null;
+  const pendingInterest =
+    row.interestAtoB?.status === "pending" ||
+    row.interestBtoA?.status === "pending";
+  const acceptedInterest =
+    row.interestAtoB?.status === "accepted" ||
+    row.interestBtoA?.status === "accepted";
+  // Pending interest or mutual connection (level 1+) / accepted interest.
+  return activeConnection || pendingInterest || acceptedInterest;
+}
 
 type AdminInterestsPanelProps = {
   onError: (message: string | null) => void;
@@ -31,6 +46,8 @@ function interestStatusClass(status: AdminInterestLeg["status"]) {
       return "bg-red-100 text-red-800";
     case "pending":
       return "bg-amber-100 text-amber-900";
+    case "ended":
+      return "bg-zinc-200 text-zinc-800";
     default:
       return "bg-zinc-100 text-zinc-700";
   }
@@ -69,9 +86,9 @@ function MemberCell({
       {districtLabel ? (
         <p className="text-xs text-zinc-500">{districtLabel}</p>
       ) : null}
-      {member.profileCode ? (
+      {member.profileId ? (
         <Link
-          href={`/discovery/${member.profileCode}`}
+          href={`/admin?tab=profiles&profileId=${encodeURIComponent(member.profileId)}`}
           className="mt-1 inline-block text-xs font-medium text-rose-800 hover:underline"
         >
           {viewProfileLabel}
@@ -126,6 +143,7 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
     pending: 0,
     declined: 0,
     pendingUpgrade: 0,
+    ended: 0,
   });
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -133,6 +151,10 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
   const [filter, setFilter] = useState<AdminInterestFilter>("all");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  const [comparePair, setComparePair] = useState<{
+    memberA: AdminMemberSummary;
+    memberB: AdminMemberSummary;
+  } | null>(null);
   const dropdowns = useMemberDropdowns();
 
   const loadList = useCallback(async () => {
@@ -164,6 +186,11 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
 
   const totalPages = Math.max(1, Math.ceil(total / 25));
 
+  function applyFilter(next: AdminInterestFilter) {
+    setFilter((current) => (current === next && next !== "all" ? "all" : next));
+    setPage(1);
+  }
+
   function formatDate(iso: string) {
     try {
       return new Date(iso).toLocaleString();
@@ -185,57 +212,112 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {([0, 1, 2, 3] as const).map((level) => (
-          <div
-            key={level}
-            className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2"
-          >
-            <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
-              {t("summary.levelTitle", { level })}
-            </p>
-            <p className="text-lg font-bold text-zinc-900">
-              {summary[`level${level}` as keyof typeof summary]}
-            </p>
-            <p className="text-xs text-zinc-600">
-              {t("summary.levelLabel", {
-                level,
-                label: tp(String(level)),
-              })}
-            </p>
-          </div>
-        ))}
+        {([0, 1, 2, 3] as const).map((level) => {
+          const filterKey = `level${level}` as AdminInterestFilter;
+          const active = filter === filterKey;
+          return (
+            <button
+              key={level}
+              type="button"
+              onClick={() => applyFilter(filterKey)}
+              aria-pressed={active}
+              title={t("summary.clickToFilter")}
+              className={`rounded-xl border px-3 py-2 text-left transition ${
+                active
+                  ? "border-rose-700 bg-rose-50 ring-2 ring-rose-200"
+                  : "border-zinc-200 bg-zinc-50 hover:border-zinc-300 hover:bg-white"
+              }`}
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wide text-zinc-500">
+                {t("summary.levelTitle", { level })}
+              </p>
+              <p className="text-lg font-bold text-zinc-900">
+                {summary[`level${level}` as keyof typeof summary]}
+              </p>
+              <p className="text-xs text-zinc-600">
+                {t("summary.levelLabel", {
+                  level,
+                  label: tp(String(level)),
+                })}
+              </p>
+            </button>
+          );
+        })}
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2 text-xs text-zinc-600">
-        <span className="rounded-full bg-amber-100 px-2 py-1 font-medium text-amber-900">
+        <button
+          type="button"
+          onClick={() => applyFilter("pending")}
+          aria-pressed={filter === "pending"}
+          className={`rounded-full px-2 py-1 font-medium transition ${
+            filter === "pending"
+              ? "bg-amber-200 text-amber-950 ring-2 ring-amber-400"
+              : "bg-amber-100 text-amber-900 hover:bg-amber-200"
+          }`}
+        >
           {t("summary.pending", { count: summary.pending })}
-        </span>
-        <span className="rounded-full bg-red-100 px-2 py-1 font-medium text-red-800">
+        </button>
+        <button
+          type="button"
+          onClick={() => applyFilter("declined")}
+          aria-pressed={filter === "declined"}
+          className={`rounded-full px-2 py-1 font-medium transition ${
+            filter === "declined"
+              ? "bg-red-200 text-red-950 ring-2 ring-red-400"
+              : "bg-red-100 text-red-800 hover:bg-red-200"
+          }`}
+        >
           {t("summary.declined", { count: summary.declined })}
-        </span>
-        <span className="rounded-full bg-blue-100 px-2 py-1 font-medium text-blue-900">
+        </button>
+        <button
+          type="button"
+          onClick={() => applyFilter("pending_upgrade")}
+          aria-pressed={filter === "pending_upgrade"}
+          className={`rounded-full px-2 py-1 font-medium transition ${
+            filter === "pending_upgrade"
+              ? "bg-blue-200 text-blue-950 ring-2 ring-blue-400"
+              : "bg-blue-100 text-blue-900 hover:bg-blue-200"
+          }`}
+        >
           {t("summary.pendingUpgrade", { count: summary.pendingUpgrade })}
-        </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => applyFilter("ended")}
+          aria-pressed={filter === "ended"}
+          className={`rounded-full px-2 py-1 font-medium transition ${
+            filter === "ended"
+              ? "bg-zinc-300 text-zinc-950 ring-2 ring-zinc-500"
+              : "bg-zinc-200 text-zinc-800 hover:bg-zinc-300"
+          }`}
+        >
+          {t("summary.ended", { count: summary.ended })}
+        </button>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {(["all", "pending", "connected", "declined"] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => {
-              setFilter(value);
-              setPage(1);
-            }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-              filter === value
-                ? "bg-zinc-900 text-white"
-                : "border border-zinc-300 text-zinc-700 hover:bg-zinc-50"
-            }`}
-          >
-            {t(`filters.${value}`)}
-          </button>
-        ))}
+        {(["all", "pending", "connected", "declined", "ended"] as const).map(
+          (value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => applyFilter(value)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                filter === value
+                  ? "bg-zinc-900 text-white"
+                  : "border border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+              }`}
+            >
+              {t(`filters.${value}`)}
+            </button>
+          ),
+        )}
+        {filter.startsWith("level") || filter === "pending_upgrade" ? (
+          <span className="rounded-lg bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-900">
+            {t(`filters.${filter}`)}
+          </span>
+        ) : null}
       </div>
 
       <form
@@ -278,7 +360,11 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
                     label: tp(String(row.relationshipLevel)),
                   })}
                 </span>
-                {!row.connection ? (
+                {row.connection?.endedAt ? (
+                  <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-800">
+                    {t("connectionEndedBadge")}
+                  </span>
+                ) : !row.connection ? (
                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
                     {t("level0InterestOnly")}
                   </span>
@@ -325,7 +411,18 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
                 </div>
               </div>
 
-              {row.connection ? (
+              {row.connection?.endedAt ? (
+                <div className="mt-4 rounded-lg bg-zinc-100 px-3 py-2 text-sm text-zinc-800">
+                  <p className="font-semibold text-zinc-900">
+                    {t("connectionEnded")}
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-600">
+                    {t("endedOn", {
+                      date: formatDate(row.connection.endedAt),
+                    })}
+                  </p>
+                </div>
+              ) : row.connection ? (
                 <div className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-zinc-800">
                   <p className="font-semibold text-zinc-900">{t("connected")}</p>
                   <p className="mt-1">
@@ -340,7 +437,8 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
                         level: row.connection.pendingUpgradeLevel,
                         label: tp(String(row.connection.pendingUpgradeLevel)),
                         name:
-                          row.connection.pendingUpgradeByName ?? t("unknownMember"),
+                          row.connection.pendingUpgradeByName ??
+                          t("unknownMember"),
                       })}
                     </p>
                   ) : null}
@@ -348,10 +446,46 @@ export function AdminInterestsPanel({ onError }: AdminInterestsPanelProps) {
               ) : (
                 <p className="mt-3 text-xs text-zinc-500">{t("notConnected")}</p>
               )}
+
+              {canComparePair(row) ? (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setComparePair({
+                        memberA: row.memberA,
+                        memberB: row.memberB,
+                      })
+                    }
+                    className="rounded-lg bg-sky-800 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-900"
+                  >
+                    {t("compareProfiles")}
+                  </button>
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
+
+      {comparePair?.memberA.profileId && comparePair.memberB.profileId ? (
+        <AdminPairBiodataCompareModal
+          open
+          memberA={{
+            profileId: comparePair.memberA.profileId,
+            label: t("memberA"),
+            fallbackName: display(comparePair.memberA.fullName) || t("unnamed"),
+          }}
+          memberB={{
+            profileId: comparePair.memberB.profileId,
+            label: t("memberB"),
+            fallbackName: display(comparePair.memberB.fullName) || t("unnamed"),
+          }}
+          dropdowns={dropdowns}
+          onClose={() => setComparePair(null)}
+          onError={onError}
+        />
+      ) : null}
 
       {totalPages > 1 ? (
         <div className="mt-4 flex items-center justify-between gap-3">

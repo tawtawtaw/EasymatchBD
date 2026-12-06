@@ -61,6 +61,12 @@ enum NidDocumentSide {
   back
 }
 
+/// Abroad members may submit a Bangladesh NID pair or a passport copy.
+enum IdentityDocumentKind {
+  nid
+  passport
+}
+
 enum ProfileCreationMode {
   self
   on_behalf
@@ -83,6 +89,8 @@ model User {
   id              String    @id @default(cuid())
   phone           String?   @unique
   phoneVerifiedAt DateTime?
+  /// Manual review for foreign mobiles on email/abroad accounts. Null for BD OTP users.
+  phoneReviewStatus MediaReviewStatus?
   email           String?   @unique
   emailVerifiedAt DateTime?
   passwordHash    String?
@@ -367,6 +375,8 @@ enum VerificationAlertType {
   photo_approved_gallery
   photo_rejected_primary
   photo_rejected_gallery
+  phone_approved
+  phone_rejected
   profile_fully_verified
 }
 
@@ -478,6 +488,7 @@ model Profile {
   consentNote                String?
   consentedAt                DateTime?
   staffInviteSmsSentAt       DateTime?
+  identityDocumentKind       IdentityDocumentKind @default(nid)
   nidVerifiedAt              DateTime?
   creatorNidVerifiedAt       DateTime?
   profileBiodataReviewStatus MediaReviewStatus?

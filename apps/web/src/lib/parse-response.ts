@@ -5,6 +5,33 @@ type ApiErrorBody = {
   statusCode?: number;
 };
 
+function isLocalDevHostname(hostname: string): boolean {
+  if (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "[::1]" ||
+    hostname === "::1"
+  ) {
+    return true;
+  }
+  if (hostname.endsWith(".local")) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)) {
+    return true;
+  }
+  return false;
+}
+
+function isLocalDevBrowser(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    isLocalDevHostname(window.location.hostname)
+  );
+}
+
+const LOCAL_DEV_REACH_HINT = `Cannot reach the API server. Make sure both apps are running (npm run dev). On phones/LAN, open the Next.js site so requests use same-origin /api/v1 (leave NEXT_PUBLIC_API_URL unset); the API listens on http://localhost:${EASYMATCH_API_PORT}`;
+
 export async function apiFetch(
   url: string,
   init?: RequestInit,
@@ -15,13 +42,9 @@ export async function apiFetch(
       ...init,
     });
   } catch {
-    const isLocalDev =
-      typeof window !== "undefined" &&
-      (window.location.hostname === "localhost" ||
-        window.location.hostname === "127.0.0.1");
     throw new Error(
-      isLocalDev
-        ? `Cannot reach the API server. Make sure both apps are running (npm run dev) and the API is on http://localhost:${EASYMATCH_API_PORT}`
+      isLocalDevBrowser()
+        ? LOCAL_DEV_REACH_HINT
         : "Cannot reach the API server. The API may be restarting — try again in a minute.",
     );
   }
@@ -45,14 +68,8 @@ export async function readJsonResponse<T>(res: Response): Promise<T> {
     data = JSON.parse(text) as T & ApiErrorBody;
   } catch {
     const preview = text.trim().slice(0, 120).replace(/\s+/g, " ");
-    const isLocalDev =
-      typeof window !== "undefined" &&
-      (window.location.hostname === "localhost" ||
-        window.location.hostname === "127.0.0.1");
-    if (preview.startsWith("Internal") && isLocalDev) {
-      throw new Error(
-        `Cannot reach the API server. Start both dev apps from the repo root (npm run dev), or run npm run dev:api — API should listen on http://localhost:${EASYMATCH_API_PORT}`,
-      );
+    if (preview.startsWith("Internal") && isLocalDevBrowser()) {
+      throw new Error(LOCAL_DEV_REACH_HINT);
     }
     throw new Error(
       preview.startsWith("Internal")

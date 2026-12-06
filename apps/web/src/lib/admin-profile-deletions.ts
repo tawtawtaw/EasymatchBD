@@ -1,6 +1,9 @@
-import { EASYMATCH_API_URL } from "@easymatch/shared";
+import { getApiBaseUrl } from "@/lib/api-base-url";
+import { apiFetch, readJsonResponse } from "@/lib/parse-response";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? EASYMATCH_API_URL;
+function apiUrl() {
+  return getApiBaseUrl();
+}
 
 export type ProfileDeletionRequestStatus =
   | "pending"
@@ -40,20 +43,6 @@ export type ProfileDeletionRequestItem = {
   } | null;
 };
 
-async function parseResponse<T>(res: Response): Promise<T> {
-  const data = (await res.json()) as T & {
-    message?: string | string[];
-    statusCode?: number;
-  };
-  if (!res.ok) {
-    const message = Array.isArray(data.message)
-      ? data.message.join(", ")
-      : data.message || "Request failed";
-    throw new Error(message);
-  }
-  return data;
-}
-
 function authHeaders(token: string) {
   return {
     Authorization: `Bearer ${token}`,
@@ -66,10 +55,10 @@ export async function listProfileDeletionRequests(
   status?: ProfileDeletionRequestStatus,
 ) {
   const query = status ? `?status=${status}` : "";
-  const res = await fetch(`${API_URL}/admin/profile-deletions${query}`, {
+  const res = await apiFetch(`${apiUrl()}/admin/profile-deletions${query}`, {
     headers: authHeaders(token),
   });
-  return parseResponse<ProfileDeletionRequestItem[]>(res);
+  return readJsonResponse<ProfileDeletionRequestItem[]>(res);
 }
 
 export async function createProfileDeletionRequest(
@@ -77,23 +66,23 @@ export async function createProfileDeletionRequest(
   userId: string,
   reason?: string,
 ) {
-  const res = await fetch(`${API_URL}/admin/profile-deletions`, {
+  const res = await apiFetch(`${apiUrl()}/admin/profile-deletions`, {
     method: "POST",
     headers: authHeaders(token),
     body: JSON.stringify({ userId, reason }),
   });
-  return parseResponse<ProfileDeletionRequestItem>(res);
+  return readJsonResponse<ProfileDeletionRequestItem>(res);
 }
 
 export async function approveProfileDeletionRequest(
   token: string,
   requestId: string,
 ) {
-  const res = await fetch(
-    `${API_URL}/admin/profile-deletions/${requestId}/approve`,
+  const res = await apiFetch(
+    `${apiUrl()}/admin/profile-deletions/${requestId}/approve`,
     { method: "POST", headers: authHeaders(token) },
   );
-  return parseResponse<{ approved: boolean }>(res);
+  return readJsonResponse<{ approved: boolean }>(res);
 }
 
 export async function rejectProfileDeletionRequest(
@@ -101,24 +90,24 @@ export async function rejectProfileDeletionRequest(
   requestId: string,
   reviewNote?: string,
 ) {
-  const res = await fetch(
-    `${API_URL}/admin/profile-deletions/${requestId}/reject`,
+  const res = await apiFetch(
+    `${apiUrl()}/admin/profile-deletions/${requestId}/reject`,
     {
       method: "POST",
       headers: authHeaders(token),
       body: JSON.stringify({ reviewNote }),
     },
   );
-  return parseResponse<{ rejected: boolean }>(res);
+  return readJsonResponse<{ rejected: boolean }>(res);
 }
 
 export async function cancelProfileDeletionRequest(
   token: string,
   requestId: string,
 ) {
-  const res = await fetch(`${API_URL}/admin/profile-deletions/${requestId}`, {
+  const res = await apiFetch(`${apiUrl()}/admin/profile-deletions/${requestId}`, {
     method: "DELETE",
     headers: authHeaders(token),
   });
-  return parseResponse<{ cancelled: boolean }>(res);
+  return readJsonResponse<{ cancelled: boolean }>(res);
 }

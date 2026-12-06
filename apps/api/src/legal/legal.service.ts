@@ -84,7 +84,10 @@ export class LegalService implements OnModuleInit, OnModuleDestroy {
     void this.initializeAtStartup();
 
     this.scheduleTimer = setInterval(() => {
-      void this.processScheduledPublishIfDue();
+      void this.processScheduledPublishIfDue().catch((err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Scheduled terms publish check failed: ${message}`);
+      });
     }, SCHEDULE_CHECK_MS);
   }
 
@@ -363,19 +366,27 @@ export class LegalService implements OnModuleInit, OnModuleDestroy {
   }
 
   async processScheduledPublishIfDue() {
-    await this.ensureSeeded();
-    const row = await this.prisma.termsSettings.findUnique({
-      where: { id: SINGLETON_ID },
-    });
-    if (!row?.scheduledPublishAt || row.scheduledPublishAt.getTime() > Date.now()) {
-      return;
-    }
+    try {
+      await this.ensureSeeded();
+      const row = await this.prisma.termsSettings.findUnique({
+        where: { id: SINGLETON_ID },
+      });
+      if (
+        !row?.scheduledPublishAt ||
+        row.scheduledPublishAt.getTime() > Date.now()
+      ) {
+        return;
+      }
 
-    await this.publishInternal(
-      undefined,
-      row.scheduledByUserId ?? undefined,
-      row.scheduledPublishAt,
-    );
+      await this.publishInternal(
+        undefined,
+        row.scheduledByUserId ?? undefined,
+        row.scheduledPublishAt,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Scheduled terms publish check failed: ${message}`);
+    }
   }
 
   private async publishInternal(

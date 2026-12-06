@@ -13,6 +13,8 @@ export type VerificationAlertType =
   | "photo_approved_gallery"
   | "photo_rejected_primary"
   | "photo_rejected_gallery"
+  | "phone_approved"
+  | "phone_rejected"
   | "profile_fully_verified";
 
 export type VerificationSummaryItem = {

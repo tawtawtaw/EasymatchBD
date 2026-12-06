@@ -76,6 +76,19 @@ export function derivedPhotoStorageKey(
   const name = slash === -1 ? normalized : normalized.slice(slash + 1);
   const dir = slash === -1 ? '' : normalized.slice(0, slash + 1);
   const base = name.replace(/\.[^.]+$/, '');
+  return `${dir}${base}.${variant}.webp`;
+}
+
+/** Pre-WebP derived keys — still deleted so photo replace/remove stays tidy. */
+export function legacyDerivedPhotoStorageKey(
+  originalKey: string,
+  variant: 'thumb' | 'display',
+): string {
+  const normalized = normalizeStorageKey(originalKey);
+  const slash = normalized.lastIndexOf('/');
+  const name = slash === -1 ? normalized : normalized.slice(slash + 1);
+  const dir = slash === -1 ? '' : normalized.slice(0, slash + 1);
+  const base = name.replace(/\.[^.]+$/, '');
   return `${dir}${base}.${variant}.jpg`;
 }
 
