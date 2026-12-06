@@ -404,12 +404,13 @@ export class DiscoveryService implements OnModuleInit {
   }
 
   private async assertViewerMayUseDiscovery(viewerUserId: string) {
+    // Omit phoneReviewStatus until abroad schema ensure/migrate is guaranteed —
+    // selecting a missing column 500s every discovery request.
     const user = await this.prisma.user.findUnique({
       where: { id: viewerUserId },
       select: {
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
-        phoneReviewStatus: true,
         phone: true,
         profile: { select: { isVerified: true } },
       },
