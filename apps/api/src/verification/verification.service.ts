@@ -107,7 +107,19 @@ export class VerificationService {
       where: {
         AND: [
           { user: { isActive: true } },
-          { profileBiodataReviewStatus: MediaReviewStatus.pending },
+          // Biodata-only queue missed cases where biodata was already approved
+          // but passport photo / ID docs are still pending (common for staff-assisted).
+          {
+            OR: [
+              { profileBiodataReviewStatus: MediaReviewStatus.pending },
+              { photos: { some: { status: MediaReviewStatus.pending } } },
+              {
+                nidDocuments: {
+                  some: { status: MediaReviewStatus.pending },
+                },
+              },
+            ],
+          },
           ...(creationMode ? [{ creationMode }] : []),
           ...(gender ? [{ gender }] : []),
           ...(q

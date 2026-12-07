@@ -550,6 +550,15 @@ export class AdminProfilesService {
       case 'paused':
         where.isActive = true;
         where.profile = { is: { isPaused: true } };
+        where.AND = [
+          ...(Array.isArray(where.AND)
+            ? where.AND
+            : where.AND
+              ? [where.AND]
+              : []),
+          this.withoutRejectionWhere(),
+          this.withoutPendingReviewWhere(),
+        ];
         return;
       case 'verified':
         where.isActive = true;
@@ -566,7 +575,7 @@ export class AdminProfilesService {
         return;
       case 'needs_changes':
         where.isActive = true;
-        where.profile = { is: { isPaused: false } };
+        where.profile = { is: {} };
         where.AND = [
           ...(Array.isArray(where.AND)
             ? where.AND
@@ -578,7 +587,7 @@ export class AdminProfilesService {
         return;
       case 'pending_review':
         where.isActive = true;
-        where.profile = { is: { isPaused: false } };
+        where.profile = { is: {} };
         where.AND = [
           ...(Array.isArray(where.AND)
             ? where.AND
@@ -644,12 +653,12 @@ export class AdminProfilesService {
       }),
       countWith({
         isActive: true,
-        profile: { is: { isPaused: false } },
+        profile: { is: {} },
         AND: [this.pendingReviewWhere(), this.withoutRejectionWhere()],
       }),
       countWith({
         isActive: true,
-        profile: { is: { isPaused: false } },
+        profile: { is: {} },
         AND: [this.rejectionWhere()],
       }),
       countWith({
@@ -663,6 +672,10 @@ export class AdminProfilesService {
       countWith({
         isActive: true,
         profile: { is: { isPaused: true } },
+        AND: [
+          this.withoutRejectionWhere(),
+          this.withoutPendingReviewWhere(),
+        ],
       }),
       includeInactive
         ? this.prisma.user.count({
@@ -747,7 +760,6 @@ export class AdminProfilesService {
   ): AdminMemberLifecycleStatus | null {
     if (!user.isActive) return 'inactive';
     if (!profile) return 'no_profile';
-    if (profile.isPaused) return 'paused';
 
     const rejected = this.collectNeedsChangeReasons(user, profile);
     if (rejected.length > 0) return 'needs_changes';
@@ -755,6 +767,8 @@ export class AdminProfilesService {
     const pending = this.collectPendingReviewReasons(user, profile);
     if (pending.length > 0) return 'pending_review';
 
+    // Pause only after pending/rejected work is cleared, so VO can still find cases.
+    if (profile.isPaused) return 'paused';
     if (profile.isVerified) return 'verified';
     return 'in_progress';
   }

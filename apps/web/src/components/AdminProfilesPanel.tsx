@@ -28,8 +28,16 @@ import {
   officerNidUrl,
   officerPhotoUrl,
   removeOtherPhoto,
+  reviewPhoto,
   type VerificationSubmission,
 } from "@/lib/verification";
+import { VerificationRejectDialog } from "@/components/VerificationRejectDialog";
+
+type PhotoRejectTarget = {
+  photoId: string;
+  photoType: string;
+  gallerySortOrder?: number;
+};
 
 type AdminProfilesPanelProps = {
   onError: (message: string | null) => void;
@@ -38,6 +46,8 @@ type AdminProfilesPanelProps = {
   canRequestDeletion?: boolean;
   canManageMembership?: boolean;
   canEditBiodata?: boolean;
+  /** VO / Super Admin can approve pending photos from Profiles. */
+  canReviewMedia?: boolean;
   currentUserId?: string | null;
   /** Deep-link from Interests (etc.) — open this member with full admin biodata. */
   initialProfileId?: string | null;
@@ -99,6 +109,7 @@ export function AdminProfilesPanel({
   canRequestDeletion = false,
   canManageMembership = false,
   canEditBiodata = false,
+  canReviewMedia = true,
   currentUserId = null,
   initialProfileId = null,
 }: AdminProfilesPanelProps) {
@@ -138,6 +149,87 @@ export function AdminProfilesPanel({
   const [showDeleted, setShowDeleted] = useState(false);
   const [editingBiodata, setEditingBiodata] = useState(false);
   const [removingPhotoId, setRemovingPhotoId] = useState<string | null>(null);
+  const [actingPhotoId, setActingPhotoId] = useState<string | null>(null);
+  const [photoRejectTarget, setPhotoRejectTarget] =
+    useState<PhotoRejectTarget | null>(null);
+
+  async function refreshMemberDetail(profileId: string) {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+    const refreshed = await getAdminMemberProfile(token, profileId);
+    setMemberDetail(refreshed);
+    const rejected = needsChangeReasonsFromSubmission(refreshed);
+    const pending = pendingReviewReasonsFromSubmission(refreshed);
+    setSelected((prev) =>
+      prev && prev.profileId === profileId
+        ? {
+            ...prev,
+            needsChangeReasons: rejected,
+            pendingReviewReasons: pending,
+            phoneReviewStatus: refreshed.phoneReviewStatus ?? null,
+            isVerified: refreshed.isVerified,
+            memberStatus:
+              rejected.length > 0
+                ? "needs_changes"
+                : pending.length > 0
+                  ? "pending_review"
+                  : refreshed.isVerified
+                    ? "verified"
+                    : prev.memberStatus === "paused"
+                      ? "paused"
+                      : "in_progress",
+          }
+        : prev,
+    );
+    setItems((prev) =>
+      prev.map((item) =>
+        item.profileId === profileId
+          ? {
+              ...item,
+              needsChangeReasons: rejected,
+              pendingReviewReasons: pending,
+              phoneReviewStatus: refreshed.phoneReviewStatus ?? null,
+              isVerified: refreshed.isVerified,
+              memberStatus:
+                rejected.length > 0
+                  ? "needs_changes"
+                  : pending.length > 0
+                    ? "pending_review"
+                    : refreshed.isVerified
+                      ? "verified"
+                      : item.memberStatus === "paused"
+                        ? "paused"
+                        : "in_progress",
+            }
+          : item,
+      ),
+    );
+  }
+
+  async function handlePhotoReview(
+    photoId: string,
+    decision: "approved" | "rejected",
+    officerMessage?: string,
+  ) {
+    if (!memberDetail || !canReviewMedia) return;
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+
+    setActingPhotoId(photoId);
+    onError(null);
+    try {
+      await reviewPhoto(token, photoId, decision, officerMessage);
+      await refreshMemberDetail(memberDetail.profileId);
+      onMessage?.(
+        tv(decision === "approved" ? "photoApproved" : "photoRejected"),
+      );
+      void loadList();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Review failed");
+    } finally {
+      setActingPhotoId(null);
+    }
+  }
 
   async function handleRemoveOtherPhoto(photoId: string) {
     if (!memberDetail || !canEditBiodata) return;
@@ -149,11 +241,7 @@ export function AdminProfilesPanel({
     onError(null);
     try {
       await removeOtherPhoto(token, photoId);
-      const refreshed = await getAdminMemberProfile(
-        token,
-        memberDetail.profileId,
-      );
-      setMemberDetail(refreshed);
+      await refreshMemberDetail(memberDetail.profileId);
       onMessage?.(tv("photoRemoved"));
     } catch (err) {
       onError(err instanceof Error ? err.message : "Remove failed");
@@ -1018,6 +1106,9 @@ export function AdminProfilesPanel({
                         : isOtherPhoto
                           ? tv("otherPhoto")
                           : tv("familyPhoto");
+                    const busy =
+                      actingPhotoId === photo.id ||
+                      removingPhotoId === photo.id;
 
                     return (
                       <div
@@ -1047,17 +1138,53 @@ export function AdminProfilesPanel({
                             {tv(`status.${photo.status}`)}
                           </span>
                         </div>
-                        {canEditBiodata && isOtherPhoto ? (
-                          <button
-                            type="button"
-                            disabled={removingPhotoId === photo.id}
-                            onClick={() =>
-                              void handleRemoveOtherPhoto(photo.id)
-                            }
-                            className="mt-3 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
-                          >
-                            {tv("remove")}
-                          </button>
+                        {(canReviewMedia && photo.status === "pending") ||
+                        (canEditBiodata && isOtherPhoto) ? (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {canReviewMedia && photo.status === "pending" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handlePhotoReview(photo.id, "approved")
+                                  }
+                                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                >
+                                  {tv("approve")}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setPhotoRejectTarget({
+                                      photoId: photo.id,
+                                      photoType: photo.type,
+                                      gallerySortOrder:
+                                        photo.type === "gallery"
+                                          ? photo.sortOrder
+                                          : undefined,
+                                    })
+                                  }
+                                  className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  {tv("reject")}
+                                </button>
+                              </>
+                            ) : null}
+                            {canEditBiodata && isOtherPhoto ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleRemoveOtherPhoto(photo.id)
+                                }
+                                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                              >
+                                {tv("remove")}
+                              </button>
+                            ) : null}
+                          </div>
                         ) : null}
                       </div>
                     );
@@ -1284,6 +1411,38 @@ export function AdminProfilesPanel({
           <p className="text-sm text-zinc-600">{t("noDetail")}</p>
         )}
       </section>
+
+      {photoRejectTarget ? (
+        <VerificationRejectDialog
+          title={
+            photoRejectTarget.photoType === "primary"
+              ? tv("rejectDialog.photoPrimaryTitle")
+              : isOtherGalleryPhoto({
+                    id: "",
+                    sortOrder: photoRejectTarget.gallerySortOrder ?? 0,
+                  })
+                ? tv("rejectDialog.otherPhotoTitle")
+                : tv("rejectDialog.familyPhotoTitle")
+          }
+          hint={
+            photoRejectTarget.photoType === "primary"
+              ? tv("rejectDialog.photoPrimaryHint")
+              : isOtherGalleryPhoto({
+                    id: "",
+                    sortOrder: photoRejectTarget.gallerySortOrder ?? 0,
+                  })
+                ? tv("rejectDialog.otherPhotoHint")
+                : tv("rejectDialog.familyPhotoHint")
+          }
+          submitting={actingPhotoId === photoRejectTarget.photoId}
+          onCancel={() => setPhotoRejectTarget(null)}
+          onConfirm={(officerMessage) => {
+            const target = photoRejectTarget;
+            setPhotoRejectTarget(null);
+            void handlePhotoReview(target.photoId, "rejected", officerMessage);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
