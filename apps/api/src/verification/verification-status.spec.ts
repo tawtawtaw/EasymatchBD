@@ -1,0 +1,206 @@
+import {
+  IdentityDocumentKind,
+  MediaReviewStatus,
+  NidDocumentSide,
+  NidDocumentSubject,
+  ProfileCreationMode,
+  ProfilePhotoType,
+} from '@prisma/client';
+import {
+  isEligibleForVerificationQueue,
+  isVerificationPackageComplete,
+} from './verification-status';
+
+function baseProfile(
+  overrides: Partial<Parameters<typeof isVerificationPackageComplete>[0]> = {},
+) {
+  return {
+    creationMode: ProfileCreationMode.self,
+    profileBiodataReviewStatus: MediaReviewStatus.pending,
+    identityDocumentKind: IdentityDocumentKind.nid,
+    photos: [
+      {
+        type: ProfilePhotoType.primary,
+        status: MediaReviewStatus.pending,
+      },
+    ],
+    nidDocuments: [
+      {
+        side: NidDocumentSide.front,
+        status: MediaReviewStatus.pending,
+        subject: NidDocumentSubject.member,
+      },
+      {
+        side: NidDocumentSide.back,
+        status: MediaReviewStatus.pending,
+        subject: NidDocumentSubject.member,
+      },
+    ],
+    user: null,
+    ...overrides,
+  };
+}
+
+describe('isVerificationPackageComplete', () => {
+  it('accepts a fully submitted self package', () => {
+    expect(isVerificationPackageComplete(baseProfile())).toBe(true);
+  });
+
+  it('rejects missing primary photo', () => {
+    expect(
+      isVerificationPackageComplete(
+        baseProfile({
+          photos: [],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects missing NID back for non-passport', () => {
+    expect(
+      isVerificationPackageComplete(
+        baseProfile({
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('accepts passport with front only', () => {
+    expect(
+      isVerificationPackageComplete(
+        baseProfile({
+          identityDocumentKind: IdentityDocumentKind.passport,
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('requires creator ID for on-behalf profiles', () => {
+    expect(
+      isVerificationPackageComplete(
+        baseProfile({
+          creationMode: ProfileCreationMode.on_behalf,
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.member,
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+
+    expect(
+      isVerificationPackageComplete(
+        baseProfile({
+          creationMode: ProfileCreationMode.on_behalf,
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.creator,
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.creator,
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('isEligibleForVerificationQueue', () => {
+  it('excludes incomplete drafts even with pending photo', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          nidDocuments: [],
+          profileBiodataReviewStatus: null,
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('includes complete package with biodata pending', () => {
+    expect(isEligibleForVerificationQueue(baseProfile())).toBe(true);
+  });
+
+  it('includes biodata-approved package with pending primary photo', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.approved,
+          photos: [
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.pending,
+            },
+          ],
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('excludes complete package with nothing pending', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.approved,
+          photos: [
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.approved,
+            },
+          ],
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+});

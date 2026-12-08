@@ -1686,7 +1686,7 @@
     "rejectDialog": {
       "label": "Explanation for the member",
       "placeholder": "Describe what needs to be corrected or why this was rejected…",
-      "memberHint": "This message will be shown to the member on their Photos & Verification tab.",
+      "memberHint": "This message is shown to the member and stays visible later for verification officers on the profile.",
       "required": "Please write an explanation for the member before rejecting.",
       "confirm": "Reject with explanation",
       "photoPrimaryTitle": "Reject passport-size photo",
@@ -1703,6 +1703,19 @@
       "creatorNidHint": "Explain what is unclear or incorrect in the creator NID images and what to re-upload.",
       "phoneTitle": "Reject foreign mobile",
       "phoneHint": "Explain why this number could not be confirmed and what the member should provide instead."
+    },
+    "officerContext": {
+      "activityTitle": "Profile activity",
+      "createdAt": "Profile created",
+      "updatedAt": "Last updated",
+      "biodataReviewedAt": "Biodata last reviewed",
+      "consentedAt": "Consent recorded",
+      "rejectionNotesTitle": "Officer rejection notes",
+      "rejectionNotesHint": "Reasons previously given when rejecting parts of this submission.",
+      "inlineRejectionLabel": "Officer reason",
+      "uploadedAt": "Uploaded {date}",
+      "submittedAt": "Submitted {date}",
+      "reviewedAt": "Reviewed {date}"
     },
     "nidSection": "NID documents",
     "nidVerified": "NID verified",

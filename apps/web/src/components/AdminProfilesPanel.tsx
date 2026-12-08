@@ -24,6 +24,10 @@ import {
 import { createProfileDeletionRequest, listProfileDeletionRequests } from "@/lib/admin-profile-deletions";
 import { AdminMemberMembershipControls } from "@/components/AdminMemberMembershipControls";
 import {
+  OfficerInlineRejectionNote,
+  OfficerSubmissionContext,
+} from "@/components/OfficerSubmissionContext";
+import {
   fetchVerificationBlob,
   officerNidUrl,
   officerPhotoUrl,
@@ -31,6 +35,10 @@ import {
   reviewPhoto,
   type VerificationSubmission,
 } from "@/lib/verification";
+import {
+  rejectionMessageForCategory,
+  rejectionMessageForPhoto,
+} from "@/lib/verification-feedback";
 import { VerificationRejectDialog } from "@/components/VerificationRejectDialog";
 
 type PhotoRejectTarget = {
@@ -946,6 +954,14 @@ export function AdminProfilesPanel({
               </p>
             </div>
 
+            <OfficerSubmissionContext
+              createdAt={memberDetail.createdAt}
+              updatedAt={memberDetail.updatedAt}
+              profileBiodataReviewedAt={memberDetail.profileBiodataReviewedAt}
+              consentedAt={memberDetail.consentedAt}
+              verificationFeedback={memberDetail.verificationFeedback}
+            />
+
             {selected.needsChangeReasons &&
             selected.needsChangeReasons.length > 0 ? (
               <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950">
@@ -1138,6 +1154,22 @@ export function AdminProfilesPanel({
                             {tv(`status.${photo.status}`)}
                           </span>
                         </div>
+                        {photo.createdAt ? (
+                          <p className="mt-1 text-xs text-zinc-500">
+                            {tv("officerContext.uploadedAt", {
+                              date: new Date(photo.createdAt).toLocaleString(),
+                            })}
+                          </p>
+                        ) : null}
+                        {photo.status === "rejected" ? (
+                          <OfficerInlineRejectionNote
+                            message={rejectionMessageForPhoto(
+                              memberDetail.verificationFeedback,
+                              photo.id,
+                              photo.type,
+                            )}
+                          />
+                        ) : null}
                         {(canReviewMedia && photo.status === "pending") ||
                         (canEditBiodata && isOtherPhoto) ? (
                           <div className="mt-3 flex flex-wrap gap-2">
@@ -1290,10 +1322,34 @@ export function AdminProfilesPanel({
                             >
                               {tv(`status.${doc.status}`)}
                             </span>
+                            <p className="mt-1 text-xs text-zinc-500">
+                              {tv("officerContext.submittedAt", {
+                                date: new Date(
+                                  doc.submittedAt,
+                                ).toLocaleString(),
+                              })}
+                            </p>
+                            {doc.reviewedAt ? (
+                              <p className="text-xs text-zinc-500">
+                                {tv("officerContext.reviewedAt", {
+                                  date: new Date(
+                                    doc.reviewedAt,
+                                  ).toLocaleString(),
+                                })}
+                              </p>
+                            ) : null}
                           </div>
                         ))}
                       </div>
                     )}
+                    {docs.some((doc) => doc.status === "rejected") ? (
+                      <OfficerInlineRejectionNote
+                        message={rejectionMessageForCategory(
+                          memberDetail.verificationFeedback,
+                          "nid",
+                        )}
+                      />
+                    ) : null}
                   </section>
                 );
               })}

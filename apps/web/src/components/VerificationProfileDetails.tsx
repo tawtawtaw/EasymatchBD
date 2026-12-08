@@ -16,12 +16,14 @@ import {
 } from "@easymatch/shared";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useMemo } from "react";
+import { OfficerInlineRejectionNote } from "@/components/OfficerSubmissionContext";
 import type { DropdownMap } from "@/lib/api";
 import {
   createFieldOptionResolver,
   formatBiodataFieldValue,
 } from "@/lib/biodata-display";
 import { formatMemberAddress } from "@/lib/member-address";
+import { rejectionMessageForCategory } from "@/lib/verification-feedback";
 import type { VerificationSubmission } from "@/lib/verification";
 
 function display(value: string | number | boolean | null | undefined) {
@@ -333,6 +335,15 @@ export function VerificationProfileDetails({
             : t("biodataNotSubmitted")}
         </span>
       </div>
+
+      {biodataStatus === "rejected" ? (
+        <OfficerInlineRejectionNote
+          message={rejectionMessageForCategory(
+            submission.verificationFeedback,
+            "biodata",
+          )}
+        />
+      ) : null}
 
       {change.hasChanges ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">

@@ -184,3 +184,94 @@ export function identityDocumentRequiresBack(
 ): boolean {
   return kind !== IdentityDocumentKind.passport;
 }
+
+export type VerificationPackageProfile = Pick<Profile, 'creationMode'> & {
+  profileBiodataReviewStatus?: MediaReviewStatus | null;
+  identityDocumentKind?: IdentityDocumentKind | null;
+  photos: Pick<ProfilePhoto, 'type' | 'status'>[];
+  nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
+  user?: AbroadPhoneUserFields | null;
+};
+
+/**
+ * Same bar as member/staff submitForVerification: primary photo + required ID
+ * sides, and abroad phone present when that flow applies.
+ */
+export function isVerificationPackageComplete(
+  profile: VerificationPackageProfile,
+): boolean {
+  const hasPrimary = profile.photos.some(
+    (photo) => photo.type === ProfilePhotoType.primary,
+  );
+  if (!hasPrimary) {
+    return false;
+  }
+
+  const onBehalf = isOnBehalfProfile(profile);
+  const requiredSubject = onBehalf
+    ? NidDocumentSubject.creator
+    : NidDocumentSubject.member;
+  const requiredDocs = profile.nidDocuments.filter(
+    (doc) => doc.subject === requiredSubject,
+  );
+  const sides = requiredNidSides(profile.identityDocumentKind);
+  if (!sides.every((side) => requiredDocs.some((doc) => doc.side === side))) {
+    return false;
+  }
+
+  if (requiresAbroadPhoneReview(profile.user)) {
+    if (!profile.user?.phone) {
+      return false;
+    }
+    if (profile.user.phoneReviewStatus === MediaReviewStatus.rejected) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Main VO queue: only fully submitted packages that still need review work.
+ * Incomplete drafts (photo uploaded, NID missing, etc.) stay out.
+ */
+export function isEligibleForVerificationQueue(
+  profile: VerificationPackageProfile,
+): boolean {
+  if (!isVerificationPackageComplete(profile)) {
+    return false;
+  }
+
+  if (profile.profileBiodataReviewStatus === MediaReviewStatus.pending) {
+    return true;
+  }
+
+  if (
+    profile.photos.some((photo) => photo.status === MediaReviewStatus.pending)
+  ) {
+    return true;
+  }
+
+  if (
+    isNidReadyForReview(
+      profile,
+      profile.nidDocuments,
+      NidDocumentSubject.member,
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    isOnBehalfProfile(profile) &&
+    isNidReadyForReview(
+      profile,
+      profile.nidDocuments,
+      NidDocumentSubject.creator,
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}

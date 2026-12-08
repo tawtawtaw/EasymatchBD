@@ -45,6 +45,7 @@ import {
 } from './verification-biodata-snapshot';
 import { StaffAssistedService } from './staff-assisted.service';
 import {
+  isEligibleForVerificationQueue,
   isNidReadyForReview,
   isProfileFullyVerified,
 } from './verification-status';
@@ -107,8 +108,8 @@ export class VerificationService {
       where: {
         AND: [
           { user: { isActive: true } },
-          // Biodata-only queue missed cases where biodata was already approved
-          // but passport photo / ID docs are still pending (common for staff-assisted).
+          // Candidate set: anything with reviewable work. Incomplete packages
+          // (not fully submitted) are removed after load via package-complete checks.
           {
             OR: [
               { profileBiodataReviewStatus: MediaReviewStatus.pending },
@@ -120,6 +121,9 @@ export class VerificationService {
               },
             ],
           },
+          // Approximate submit bar in SQL so drafts without primary/ID stay out of the fetch.
+          { photos: { some: { type: ProfilePhotoType.primary } } },
+          { nidDocuments: { some: {} } },
           ...(creationMode ? [{ creationMode }] : []),
           ...(gender ? [{ gender }] : []),
           ...(q
@@ -157,11 +161,12 @@ export class VerificationService {
             id: true,
             phone: true,
             phoneReviewStatus: true,
+            phoneVerifiedAt: true,
             email: true,
+            emailVerifiedAt: true,
           },
         },
         photos: {
-          where: { status: MediaReviewStatus.pending },
           orderBy: [{ type: 'asc' }, { createdAt: 'asc' }],
         },
         nidDocuments: true,
@@ -169,40 +174,54 @@ export class VerificationService {
       orderBy: { updatedAt: 'desc' },
     });
 
-    return profiles.map((profile) => ({
-      profileId: profile.id,
-      profileCode: profile.profileCode,
-      userId: profile.userId,
-      fullName: profile.fullName,
-      phone: profile.user.phone,
-      email: profile.user.email,
-      phonePendingReview:
-        profile.user.phoneReviewStatus === MediaReviewStatus.pending,
-      gender: profile.gender,
-      isVerified: profile.isVerified,
-      verifiedOnBehalf: profile.verifiedOnBehalf,
-      creationMode: profile.creationMode,
-      onBehalfRelation: profile.onBehalfRelation,
-      identityDocumentKind: profile.identityDocumentKind,
-      nidVerifiedAt: profile.nidVerifiedAt?.toISOString() ?? null,
-      creatorNidVerifiedAt: profile.creatorNidVerifiedAt?.toISOString() ?? null,
-      pendingPhotoCount: profile.photos.length,
-      nidReadyForReview: isNidReadyForReview(
-        profile,
-        profile.nidDocuments,
-        NidDocumentSubject.member,
-      ),
-      creatorNidReadyForReview: isOnBehalfProfile(profile)
-        ? isNidReadyForReview(
-            profile,
-            profile.nidDocuments,
-            NidDocumentSubject.creator,
-          )
-        : false,
-      biodataPending:
-        profile.profileBiodataReviewStatus === MediaReviewStatus.pending,
-      updatedAt: profile.updatedAt.toISOString(),
-    }));
+    return profiles
+      .filter((profile) =>
+        isEligibleForVerificationQueue({
+          creationMode: profile.creationMode,
+          profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+          identityDocumentKind: profile.identityDocumentKind,
+          photos: profile.photos,
+          nidDocuments: profile.nidDocuments,
+          user: profile.user,
+        }),
+      )
+      .map((profile) => ({
+        profileId: profile.id,
+        profileCode: profile.profileCode,
+        userId: profile.userId,
+        fullName: profile.fullName,
+        phone: profile.user.phone,
+        email: profile.user.email,
+        phonePendingReview:
+          profile.user.phoneReviewStatus === MediaReviewStatus.pending,
+        gender: profile.gender,
+        isVerified: profile.isVerified,
+        verifiedOnBehalf: profile.verifiedOnBehalf,
+        creationMode: profile.creationMode,
+        onBehalfRelation: profile.onBehalfRelation,
+        identityDocumentKind: profile.identityDocumentKind,
+        nidVerifiedAt: profile.nidVerifiedAt?.toISOString() ?? null,
+        creatorNidVerifiedAt:
+          profile.creatorNidVerifiedAt?.toISOString() ?? null,
+        pendingPhotoCount: profile.photos.filter(
+          (photo) => photo.status === MediaReviewStatus.pending,
+        ).length,
+        nidReadyForReview: isNidReadyForReview(
+          profile,
+          profile.nidDocuments,
+          NidDocumentSubject.member,
+        ),
+        creatorNidReadyForReview: isOnBehalfProfile(profile)
+          ? isNidReadyForReview(
+              profile,
+              profile.nidDocuments,
+              NidDocumentSubject.creator,
+            )
+          : false,
+        biodataPending:
+          profile.profileBiodataReviewStatus === MediaReviewStatus.pending,
+        updatedAt: profile.updatedAt.toISOString(),
+      }));
   }
 
   /**
@@ -352,10 +371,28 @@ export class VerificationService {
       previousSnapshot,
     );
 
+    const verificationFeedback =
+      await this.verificationAlerts.getFeedbackForProfile(
+        {
+          profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+          nidVerifiedAt: profile.nidVerifiedAt,
+          creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
+          creationMode: profile.creationMode,
+          isVerified: profile.isVerified,
+          identityDocumentKind: profile.identityDocumentKind,
+          photos: profile.photos,
+          nidDocuments: profile.nidDocuments,
+          user: profile.user,
+        },
+        profile.userId,
+      );
+
     return {
       profileId: profile.id,
       profileCode: profile.profileCode,
       userId: profile.userId,
+      createdAt: profile.createdAt.toISOString(),
+      updatedAt: profile.updatedAt.toISOString(),
       phone: profile.user.phone,
       phoneVerifiedAt: profile.user.phoneVerifiedAt?.toISOString() ?? null,
       phoneReviewStatus: profile.user.phoneReviewStatus,
@@ -374,6 +411,7 @@ export class VerificationService {
       profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
       profileBiodataReviewedAt:
         profile.profileBiodataReviewedAt?.toISOString() ?? null,
+      verificationFeedback,
       nidReadyForReview: isNidReadyForReview(
         profile,
         profile.nidDocuments,

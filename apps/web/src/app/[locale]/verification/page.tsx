@@ -4,6 +4,10 @@ import { useTranslations, useLocale } from "next-intl";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AdminBiodataEditForm } from "@/components/AdminBiodataEditForm";
 import { AuthenticatedBlobImage } from "@/components/AuthenticatedBlobImage";
+import {
+  OfficerInlineRejectionNote,
+  OfficerSubmissionContext,
+} from "@/components/OfficerSubmissionContext";
 import { VerificationProfileDetails } from "@/components/VerificationProfileDetails";
 import { VerificationRejectDialog } from "@/components/VerificationRejectDialog";
 import { VerificationAuditBiodataPdfButton } from "@/components/VerificationAuditBiodataPdfButton";
@@ -12,6 +16,10 @@ import { AUTH_TOKEN_KEY, DropdownMap, getDropdowns, getMe } from "@/lib/api";
 import { useAuthToken } from "@/hooks/use-auth-token";
 import { useMounted } from "@/hooks/use-mounted";
 import { isOtherGalleryPhoto, isSuperAdminRole } from "@easymatch/shared";
+import {
+  rejectionMessageForCategory,
+  rejectionMessageForPhoto,
+} from "@/lib/verification-feedback";
 import {
   fetchVerificationBlob,
   getPhoneQueue,
@@ -647,6 +655,14 @@ export default function VerificationPage() {
                             ? t("phoneVerifiedYes")
                             : t("phoneVerifiedNo")}
                       </dd>
+                      {submission.phoneReviewStatus === "rejected" ? (
+                        <OfficerInlineRejectionNote
+                          message={rejectionMessageForCategory(
+                            submission.verificationFeedback,
+                            "foreignPhone",
+                          )}
+                        />
+                      ) : null}
                     </div>
                     {submission.identityDocumentKind ? (
                       <div>
@@ -733,6 +749,14 @@ export default function VerificationPage() {
                     </div>
                   ) : null}
                 </section>
+
+                <OfficerSubmissionContext
+                  createdAt={submission.createdAt}
+                  updatedAt={submission.updatedAt}
+                  profileBiodataReviewedAt={submission.profileBiodataReviewedAt}
+                  consentedAt={submission.consentedAt}
+                  verificationFeedback={submission.verificationFeedback}
+                />
 
                 {isSuperAdmin && authToken ? (
                   editingBiodata ? (
@@ -828,6 +852,22 @@ export default function VerificationPage() {
                               {t(`status.${photo.status}`)}
                             </span>
                           </div>
+                          {photo.createdAt ? (
+                            <p className="mt-1 text-xs text-zinc-500">
+                              {t("officerContext.uploadedAt", {
+                                date: new Date(photo.createdAt).toLocaleString(),
+                              })}
+                            </p>
+                          ) : null}
+                          {photo.status === "rejected" ? (
+                            <OfficerInlineRejectionNote
+                              message={rejectionMessageForPhoto(
+                                submission.verificationFeedback,
+                                photo.id,
+                                photo.type,
+                              )}
+                            />
+                          ) : null}
                           {(photo.status === "pending" || isOtherPhoto) && (
                             <div className="mt-3 flex flex-wrap gap-2">
                               {photo.status === "pending" ? (
@@ -979,9 +1019,34 @@ export default function VerificationPage() {
                                   >
                                     {t(`status.${doc.status}`)}
                                   </span>
+                                  <p className="mt-1 text-xs text-zinc-500">
+                                    {t("officerContext.submittedAt", {
+                                      date: new Date(
+                                        doc.submittedAt,
+                                      ).toLocaleString(),
+                                    })}
+                                  </p>
+                                  {doc.reviewedAt ? (
+                                    <p className="text-xs text-zinc-500">
+                                      {t("officerContext.reviewedAt", {
+                                        date: new Date(
+                                          doc.reviewedAt,
+                                        ).toLocaleString(),
+                                      })}
+                                    </p>
+                                  ) : null}
                                 </div>
                               ))}
                             </div>
+
+                            {docs.some((doc) => doc.status === "rejected") ? (
+                              <OfficerInlineRejectionNote
+                                message={rejectionMessageForCategory(
+                                  submission.verificationFeedback,
+                                  "nid",
+                                )}
+                              />
+                            ) : null}
 
                             {readyForReview && !verifiedAt ? (
                               <div className="mt-4 flex flex-wrap gap-2">

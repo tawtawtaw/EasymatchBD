@@ -159,6 +159,8 @@ export type VerificationSubmission = {
   profileId: string;
   profileCode?: string;
   userId: string;
+  createdAt?: string;
+  updatedAt?: string;
   phone: string;
   phoneVerifiedAt: string | null;
   phoneReviewStatus?: MediaReviewStatus | null;
@@ -176,6 +178,7 @@ export type VerificationSubmission = {
   creatorNidVerifiedAt: string | null;
   profileBiodataReviewStatus: MediaReviewStatus | null;
   profileBiodataReviewedAt: string | null;
+  verificationFeedback?: import("@/lib/media").VerificationFeedback | null;
   nidReadyForReview: boolean;
   creatorNidReadyForReview: boolean;
   personal: VerificationPersonal;

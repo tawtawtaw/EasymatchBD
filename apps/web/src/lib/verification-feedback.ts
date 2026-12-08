@@ -38,3 +38,46 @@ export function rejectionMessageForSummaryItem(
 export function isRejectionAlert(alertType: VerificationAlertType) {
   return alertType.includes("rejected");
 }
+
+export function officerNotesFromFeedback(
+  feedback: VerificationFeedback | null | undefined,
+) {
+  if (!feedback?.alerts?.length) return [];
+  return feedback.alerts.filter(
+    (alert) =>
+      isRejectionAlert(alert.alertType) && Boolean(alert.officerMessage?.trim()),
+  );
+}
+
+export function rejectionMessageForPhoto(
+  feedback: VerificationFeedback | null | undefined,
+  photoId: string,
+  photoType: "primary" | "gallery",
+) {
+  if (!feedback?.alerts?.length) return null;
+  const types: VerificationAlertType[] =
+    photoType === "primary"
+      ? ["photo_rejected_primary"]
+      : ["photo_rejected_gallery"];
+  const match = feedback.alerts.find((alert) => {
+    if (!types.includes(alert.alertType) || !alert.officerMessage?.trim()) {
+      return false;
+    }
+    if (alert.contextKey) return alert.contextKey === photoId;
+    return true;
+  });
+  return match?.officerMessage?.trim() ?? null;
+}
+
+export function rejectionMessageForCategory(
+  feedback: VerificationFeedback | null | undefined,
+  labelKey: keyof typeof SUMMARY_ALERT_TYPES,
+) {
+  if (!feedback?.alerts?.length) return null;
+  const types = SUMMARY_ALERT_TYPES[labelKey] ?? [];
+  const match = feedback.alerts.find(
+    (alert) =>
+      types.includes(alert.alertType) && Boolean(alert.officerMessage?.trim()),
+  );
+  return match?.officerMessage?.trim() ?? null;
+}
