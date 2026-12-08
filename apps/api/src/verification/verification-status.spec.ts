@@ -16,6 +16,8 @@ function baseProfile(
 ) {
   return {
     creationMode: ProfileCreationMode.self,
+    nidVerifiedAt: null,
+    creatorNidVerifiedAt: null,
     profileBiodataReviewStatus: MediaReviewStatus.pending,
     identityDocumentKind: IdentityDocumentKind.nid,
     photos: [

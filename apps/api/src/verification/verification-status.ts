@@ -185,7 +185,10 @@ export function identityDocumentRequiresBack(
   return kind !== IdentityDocumentKind.passport;
 }
 
-export type VerificationPackageProfile = Pick<Profile, 'creationMode'> & {
+export type VerificationPackageProfile = Pick<
+  Profile,
+  'creationMode' | 'nidVerifiedAt' | 'creatorNidVerifiedAt'
+> & {
   profileBiodataReviewStatus?: MediaReviewStatus | null;
   identityDocumentKind?: IdentityDocumentKind | null;
   photos: Pick<ProfilePhoto, 'type' | 'status'>[];

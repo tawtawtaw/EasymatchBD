@@ -178,6 +178,8 @@ export class VerificationService {
       .filter((profile) =>
         isEligibleForVerificationQueue({
           creationMode: profile.creationMode,
+          nidVerifiedAt: profile.nidVerifiedAt,
+          creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
           profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
           identityDocumentKind: profile.identityDocumentKind,
           photos: profile.photos,
