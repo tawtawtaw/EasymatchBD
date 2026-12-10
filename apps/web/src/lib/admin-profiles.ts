@@ -38,12 +38,53 @@ export function needsChangeReasonsFromSubmission(detail: {
   return reasons;
 }
 
-export function pendingReviewReasonsFromSubmission(detail: {
+function isPackageCompleteForPendingReview(detail: {
+  creationMode?: "self" | "on_behalf" | "staff_assisted" | null;
+  identityDocumentKind?: "nid" | "passport" | null;
   phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
+  phone?: string | null;
+  photos?: { type?: "primary" | "gallery"; status: "pending" | "approved" | "rejected" }[];
+  nidDocuments?: {
+    side?: "front" | "back";
+    subject?: "member" | "creator";
+    status: "pending" | "approved" | "rejected";
+  }[];
+}): boolean {
+  const photos = detail.photos ?? [];
+  const docs = detail.nidDocuments ?? [];
+  if (!photos.some((photo) => photo.type === "primary")) return false;
+
+  const onBehalf = detail.creationMode === "on_behalf";
+  const requiredSubject = onBehalf ? "creator" : "member";
+  const requiredDocs = docs.filter((doc) => doc.subject === requiredSubject);
+  const needsBack = detail.identityDocumentKind !== "passport";
+  if (!requiredDocs.some((doc) => doc.side === "front")) return false;
+  if (needsBack && !requiredDocs.some((doc) => doc.side === "back")) return false;
+
+  // Abroad/email accounts must have a contact phone before VO pending.
+  // We only know phone presence from submission.phone when provided.
+  if (detail.phone != null && detail.phoneReviewStatus === "rejected") {
+    return false;
+  }
+
+  return true;
+}
+
+export function pendingReviewReasonsFromSubmission(detail: {
+  creationMode?: "self" | "on_behalf" | "staff_assisted" | null;
+  identityDocumentKind?: "nid" | "passport" | null;
+  phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
+  phone?: string | null;
   profileBiodataReviewStatus?: "pending" | "approved" | "rejected" | null;
-  photos?: { status: "pending" | "approved" | "rejected" }[];
-  nidDocuments?: { status: "pending" | "approved" | "rejected" }[];
+  photos?: { type?: "primary" | "gallery"; status: "pending" | "approved" | "rejected" }[];
+  nidDocuments?: {
+    side?: "front" | "back";
+    subject?: "member" | "creator";
+    status: "pending" | "approved" | "rejected";
+  }[];
 }): AdminNeedsChangeReason[] {
+  if (!isPackageCompleteForPendingReview(detail)) return [];
+
   const reasons: AdminNeedsChangeReason[] = [];
   if (detail.profileBiodataReviewStatus === "pending") reasons.push("biodata");
   if (detail.photos?.some((photo) => photo.status === "pending")) {

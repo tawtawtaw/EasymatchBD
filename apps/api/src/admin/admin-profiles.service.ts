@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   MediaReviewStatus,
   Prisma,
+  ProfilePhotoType,
   StaffActivityCategory,
   UserRole as PrismaUserRole,
 } from '@prisma/client';
@@ -20,6 +21,7 @@ import { UpdatePartnerDto } from '../profiles/dto/update-partner.dto';
 import { UpdatePersonalDto } from '../profiles/dto/update-personal.dto';
 import { ProfilesService } from '../profiles/profiles.service';
 import { buildVerificationBiodataSnapshotFromProfile } from '../verification/verification-biodata-snapshot';
+import { isVerificationPackageComplete } from '../verification/verification-status';
 import { VerificationService } from '../verification/verification.service';
 
 export type AdminBiodataSection = 'personal' | 'family' | 'partner' | 'marital';
@@ -75,10 +77,14 @@ const MEMBER_LIST_PROFILE_SELECT = {
   fullName: true,
   isVerified: true,
   isPaused: true,
+  creationMode: true,
+  identityDocumentKind: true,
+  nidVerifiedAt: true,
+  creatorNidVerifiedAt: true,
   profileBiodataReviewStatus: true,
   updatedAt: true,
-  photos: { select: { status: true } },
-  nidDocuments: { select: { status: true } },
+  photos: { select: { type: true, status: true } },
+  nidDocuments: { select: { side: true, subject: true, status: true } },
 } satisfies Prisma.ProfileSelect;
 
 type MemberListProfile = Prisma.ProfileGetPayload<{
@@ -255,14 +261,6 @@ export class AdminProfilesService {
     const includeInactive =
       query.includeInactive === true || status === 'inactive';
 
-    const where = this.buildUserWhere(
-      query.q,
-      kind,
-      query.role,
-      includeInactive,
-      status,
-    );
-
     const summaryWhere = this.buildUserWhere(
       query.q,
       kind,
@@ -271,25 +269,89 @@ export class AdminProfilesService {
       'all',
     );
 
+    const listInclude = {
+      profile: { select: MEMBER_LIST_PROFILE_SELECT },
+      staffProfile: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          designation: true,
+          officeDistrict: true,
+          updatedAt: true,
+        },
+      },
+      subscription: {
+        select: { plan: true, isActive: true, endsAt: true },
+      },
+    } satisfies Prisma.UserInclude;
+
+    // Package-complete pending vs draft-with-pending-media cannot be expressed fully
+    // in SQL, so these two chips paginate after derive().
+    if (status === 'pending_review' || status === 'in_progress') {
+      const candidateWhere = this.buildUserWhere(
+        query.q,
+        kind,
+        query.role,
+        includeInactive,
+        'all',
+      );
+      candidateWhere.isActive = true;
+      candidateWhere.role = { in: MEMBER_ROLES };
+      candidateWhere.profile = {
+        is:
+          status === 'in_progress'
+            ? { isVerified: false, isPaused: false }
+            : {},
+      };
+      candidateWhere.AND = [
+        ...(Array.isArray(candidateWhere.AND)
+          ? candidateWhere.AND
+          : candidateWhere.AND
+            ? [candidateWhere.AND]
+            : []),
+        this.withoutRejectionWhere(),
+        ...(status === 'pending_review'
+          ? [this.pendingReviewWhere(), this.packageSubmittedApproxWhere()]
+          : []),
+      ];
+
+      const [candidates, summary] = await Promise.all([
+        this.prisma.user.findMany({
+          where: candidateWhere,
+          include: listInclude,
+          orderBy: { updatedAt: 'desc' },
+        }),
+        this.buildLifecycleSummary(summaryWhere, includeInactive),
+      ]);
+
+      const filtered = candidates.filter(
+        (user) => this.toListItem(user).memberStatus === status,
+      );
+
+      return {
+        items: filtered
+          .slice(skip, skip + limit)
+          .map((user) => this.toListItem(user)),
+        total: filtered.length,
+        page,
+        limit,
+        summary,
+      };
+    }
+
+    const where = this.buildUserWhere(
+      query.q,
+      kind,
+      query.role,
+      includeInactive,
+      status,
+    );
+
     const [users, total, summary] = await Promise.all([
       this.prisma.user.findMany({
         where,
-        include: {
-          profile: { select: MEMBER_LIST_PROFILE_SELECT },
-          staffProfile: {
-            select: {
-              id: true,
-              fullName: true,
-              email: true,
-              designation: true,
-              officeDistrict: true,
-              updatedAt: true,
-            },
-          },
-          subscription: {
-            select: { plan: true, isActive: true, endsAt: true },
-          },
-        },
+        include: listInclude,
         orderBy: { updatedAt: 'desc' },
         skip,
         take: limit,
@@ -496,6 +558,20 @@ export class AdminProfilesService {
     };
   }
 
+  /** SQL approx of submit bar; exact package checks happen in collectPendingReviewReasons. */
+  private packageSubmittedApproxWhere(): Prisma.UserWhereInput {
+    return {
+      profile: {
+        is: {
+          AND: [
+            { photos: { some: { type: ProfilePhotoType.primary } } },
+            { nidDocuments: { some: {} } },
+          ],
+        },
+      },
+    };
+  }
+
   private withoutPendingReviewWhere(): Prisma.UserWhereInput {
     return {
       AND: [
@@ -596,6 +672,7 @@ export class AdminProfilesService {
               : []),
           this.pendingReviewWhere(),
           this.withoutRejectionWhere(),
+          this.packageSubmittedApproxWhere(),
         ];
         return;
       case 'in_progress':
@@ -626,56 +703,11 @@ export class AdminProfilesService {
       AND: [baseWhere, { role: { in: MEMBER_ROLES } }],
     };
 
-    const countWith = (extra: Prisma.UserWhereInput) =>
-      this.prisma.user.count({ where: { AND: [memberBase, extra] } });
-
-    const [
-      noProfile,
-      inProgress,
-      pendingReview,
-      needsChanges,
-      verified,
-      paused,
-      inactive,
-      staff,
-    ] = await Promise.all([
-      countWith({
-        isActive: true,
-        profile: { is: null },
-      }),
-      countWith({
-        isActive: true,
-        profile: { is: { isVerified: false, isPaused: false } },
-        AND: [
-          this.withoutRejectionWhere(),
-          this.withoutPendingReviewWhere(),
-        ],
-      }),
-      countWith({
-        isActive: true,
-        profile: { is: {} },
-        AND: [this.pendingReviewWhere(), this.withoutRejectionWhere()],
-      }),
-      countWith({
-        isActive: true,
-        profile: { is: {} },
-        AND: [this.rejectionWhere()],
-      }),
-      countWith({
-        isActive: true,
-        profile: { is: { isVerified: true, isPaused: false } },
-        AND: [
-          this.withoutRejectionWhere(),
-          this.withoutPendingReviewWhere(),
-        ],
-      }),
-      countWith({
-        isActive: true,
-        profile: { is: { isPaused: true } },
-        AND: [
-          this.withoutRejectionWhere(),
-          this.withoutPendingReviewWhere(),
-        ],
+    const [noProfile, inactive, staff, membersWithProfile] = await Promise.all([
+      this.prisma.user.count({
+        where: {
+          AND: [memberBase, { isActive: true, profile: { is: null } }],
+        },
       }),
       includeInactive
         ? this.prisma.user.count({
@@ -691,7 +723,58 @@ export class AdminProfilesService {
           ],
         },
       }),
+      this.prisma.user.findMany({
+        where: {
+          AND: [memberBase, { isActive: true, profile: { isNot: null } }],
+        },
+        select: {
+          isActive: true,
+          phone: true,
+          phoneReviewStatus: true,
+          phoneVerifiedAt: true,
+          emailVerifiedAt: true,
+          profile: { select: MEMBER_LIST_PROFILE_SELECT },
+        },
+      }),
     ]);
+
+    let inProgress = 0;
+    let pendingReview = 0;
+    let needsChanges = 0;
+    let verified = 0;
+    let paused = 0;
+
+    for (const user of membersWithProfile) {
+      const status = this.deriveMemberLifecycleStatus(
+        {
+          isActive: user.isActive,
+          phoneReviewStatus: user.phoneReviewStatus,
+          phone: user.phone,
+          phoneVerifiedAt: user.phoneVerifiedAt,
+          emailVerifiedAt: user.emailVerifiedAt,
+        },
+        user.profile,
+      );
+      switch (status) {
+        case 'in_progress':
+          inProgress += 1;
+          break;
+        case 'pending_review':
+          pendingReview += 1;
+          break;
+        case 'needs_changes':
+          needsChanges += 1;
+          break;
+        case 'verified':
+          verified += 1;
+          break;
+        case 'paused':
+          paused += 1;
+          break;
+        default:
+          break;
+      }
+    }
 
     return {
       noProfile,
@@ -729,10 +812,37 @@ export class AdminProfilesService {
   }
 
   private collectPendingReviewReasons(
-    user: { phoneReviewStatus: MediaReviewStatus | null },
+    user: {
+      phoneReviewStatus: MediaReviewStatus | null;
+      phone?: string | null;
+      phoneVerifiedAt?: Date | string | null;
+      emailVerifiedAt?: Date | string | null;
+    },
     profile: MemberListProfile | null,
   ): AdminPendingReviewReason[] {
     if (!profile) return [];
+
+    // Draft uploads can sit as "pending" before Submit. Only count VO-ready packages.
+    if (
+      !isVerificationPackageComplete({
+        creationMode: profile.creationMode,
+        nidVerifiedAt: profile.nidVerifiedAt,
+        creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
+        profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+        identityDocumentKind: profile.identityDocumentKind,
+        photos: profile.photos,
+        nidDocuments: profile.nidDocuments,
+        user: {
+          phone: user.phone,
+          phoneReviewStatus: user.phoneReviewStatus,
+          phoneVerifiedAt: user.phoneVerifiedAt,
+          emailVerifiedAt: user.emailVerifiedAt,
+        },
+      })
+    ) {
+      return [];
+    }
+
     const reasons: AdminPendingReviewReason[] = [];
     if (profile.profileBiodataReviewStatus === MediaReviewStatus.pending) {
       reasons.push('biodata');
@@ -755,6 +865,9 @@ export class AdminProfilesService {
     user: {
       isActive: boolean;
       phoneReviewStatus: MediaReviewStatus | null;
+      phone?: string | null;
+      phoneVerifiedAt?: Date | string | null;
+      emailVerifiedAt?: Date | string | null;
     },
     profile: MemberListProfile | null,
   ): AdminMemberLifecycleStatus | null {
@@ -795,27 +908,22 @@ export class AdminProfilesService {
   ) {
     const isStaff = isStaffRole(user.role);
     const phoneReviewStatus = user.phoneReviewStatus ?? null;
+    const reviewUser = {
+      isActive: user.isActive,
+      phoneReviewStatus,
+      phone: user.phone,
+      phoneVerifiedAt: user.phoneVerifiedAt,
+      emailVerifiedAt: user.emailVerifiedAt,
+    };
     const needsChangeReasons = isStaff
       ? []
-      : this.collectNeedsChangeReasons(
-          { phoneReviewStatus },
-          user.profile,
-        );
+      : this.collectNeedsChangeReasons(reviewUser, user.profile);
     const pendingReviewReasons = isStaff
       ? []
-      : this.collectPendingReviewReasons(
-          { phoneReviewStatus },
-          user.profile,
-        );
+      : this.collectPendingReviewReasons(reviewUser, user.profile);
     const memberStatus = isStaff
       ? null
-      : this.deriveMemberLifecycleStatus(
-          {
-            isActive: user.isActive,
-            phoneReviewStatus,
-          },
-          user.profile,
-        );
+      : this.deriveMemberLifecycleStatus(reviewUser, user.profile);
 
     return {
       userId: user.id,
