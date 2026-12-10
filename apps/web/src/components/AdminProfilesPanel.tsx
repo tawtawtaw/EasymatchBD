@@ -61,7 +61,7 @@ type AdminProfilesPanelProps = {
   canRequestDeletion?: boolean;
   canManageMembership?: boolean;
   canEditBiodata?: boolean;
-  /** VO / Super Admin can approve pending photos from Profiles. */
+  /** VO / Super Admin can approve pending photos and NID from Profiles. */
   canReviewMedia?: boolean;
   currentUserId?: string | null;
   /** Deep-link from Interests (etc.) — open this member with full admin biodata. */
