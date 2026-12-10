@@ -84,6 +84,13 @@ export function pendingReviewReasonsFromSubmission(detail: {
   }[];
 }): AdminNeedsChangeReason[] {
   if (!isPackageCompleteForPendingReview(detail)) return [];
+  // Must have clicked Submit at least once (biodata pending or already approved).
+  if (
+    detail.profileBiodataReviewStatus !== "pending" &&
+    detail.profileBiodataReviewStatus !== "approved"
+  ) {
+    return [];
+  }
 
   const reasons: AdminNeedsChangeReason[] = [];
   if (detail.profileBiodataReviewStatus === "pending") reasons.push("biodata");

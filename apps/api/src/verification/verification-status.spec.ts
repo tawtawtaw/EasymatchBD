@@ -146,6 +146,16 @@ describe('isEligibleForVerificationQueue', () => {
     ).toBe(false);
   });
 
+  it('excludes complete media package that was never submitted', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          profileBiodataReviewStatus: null,
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it('includes complete package with biodata pending', () => {
     expect(isEligibleForVerificationQueue(baseProfile())).toBe(true);
   });

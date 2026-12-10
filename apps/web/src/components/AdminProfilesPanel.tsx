@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { isOtherGalleryPhoto } from "@easymatch/shared";
+import { isOtherGalleryPhoto, isStaffAssistedProfile } from "@easymatch/shared";
 import { AuthenticatedBlobImage } from "@/components/AuthenticatedBlobImage";
 import { AdminBiodataEditForm } from "@/components/AdminBiodataEditForm";
 import { VerificationProfileDetails } from "@/components/VerificationProfileDetails";
@@ -32,6 +32,7 @@ import {
   officerNidUrl,
   officerPhotoUrl,
   removeOtherPhoto,
+  reviewNid,
   reviewPhoto,
   type VerificationSubmission,
 } from "@/lib/verification";
@@ -41,11 +42,17 @@ import {
 } from "@/lib/verification-feedback";
 import { VerificationRejectDialog } from "@/components/VerificationRejectDialog";
 
-type PhotoRejectTarget = {
-  photoId: string;
-  photoType: string;
-  gallerySortOrder?: number;
-};
+type MediaRejectTarget =
+  | {
+      kind: "photo";
+      photoId: string;
+      photoType: string;
+      gallerySortOrder?: number;
+    }
+  | {
+      kind: "nid";
+      subject: "member" | "creator";
+    };
 
 type AdminProfilesPanelProps = {
   onError: (message: string | null) => void;
@@ -158,8 +165,9 @@ export function AdminProfilesPanel({
   const [editingBiodata, setEditingBiodata] = useState(false);
   const [removingPhotoId, setRemovingPhotoId] = useState<string | null>(null);
   const [actingPhotoId, setActingPhotoId] = useState<string | null>(null);
-  const [photoRejectTarget, setPhotoRejectTarget] =
-    useState<PhotoRejectTarget | null>(null);
+  const [actingNidKey, setActingNidKey] = useState<string | null>(null);
+  const [mediaRejectTarget, setMediaRejectTarget] =
+    useState<MediaRejectTarget | null>(null);
 
   async function refreshMemberDetail(profileId: string) {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
@@ -236,6 +244,39 @@ export function AdminProfilesPanel({
       onError(err instanceof Error ? err.message : "Review failed");
     } finally {
       setActingPhotoId(null);
+    }
+  }
+
+  async function handleNidReview(
+    subject: "member" | "creator",
+    decision: "approved" | "rejected",
+    officerMessage?: string,
+  ) {
+    if (!memberDetail || !canReviewMedia) return;
+    const staffAssisted = isStaffAssistedProfile(memberDetail);
+    if (decision === "approved" && staffAssisted && !canEditBiodata) return;
+
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+
+    const actingKey = `nid-${subject}-${decision}`;
+    setActingNidKey(actingKey);
+    onError(null);
+    try {
+      await reviewNid(
+        token,
+        memberDetail.profileId,
+        decision,
+        subject,
+        officerMessage,
+      );
+      await refreshMemberDetail(memberDetail.profileId);
+      onMessage?.(tv(decision === "approved" ? "nidApproved" : "nidRejected"));
+      void loadList();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Review failed");
+    } finally {
+      setActingNidKey(null);
     }
   }
 
@@ -1189,7 +1230,8 @@ export function AdminProfilesPanel({
                                   type="button"
                                   disabled={busy}
                                   onClick={() =>
-                                    setPhotoRejectTarget({
+                                    setMediaRejectTarget({
+                                      kind: "photo",
                                       photoId: photo.id,
                                       photoType: photo.type,
                                       gallerySortOrder:
@@ -1239,6 +1281,10 @@ export function AdminProfilesPanel({
                   subject === "creator"
                     ? memberDetail.creatorNidVerifiedAt
                     : memberDetail.nidVerifiedAt;
+                const readyForReview =
+                  subject === "creator"
+                    ? memberDetail.creatorNidReadyForReview
+                    : memberDetail.nidReadyForReview;
                 const sectionTitle =
                   subject === "creator"
                     ? tv("creatorNidSection")
@@ -1248,6 +1294,12 @@ export function AdminProfilesPanel({
                   memberDetail.creationMode === "on_behalf";
                 const authToken =
                   localStorage.getItem(AUTH_TOKEN_KEY) ?? "";
+                const staffAssisted = isStaffAssistedProfile(memberDetail);
+                const canApproveNid =
+                  canReviewMedia && (!staffAssisted || canEditBiodata);
+                const nidBusy =
+                  actingNidKey === `nid-${subject}-approved` ||
+                  actingNidKey === `nid-${subject}-rejected`;
 
                 return (
                   <section key={subject}>
@@ -1263,6 +1315,10 @@ export function AdminProfilesPanel({
                       {verifiedAt ? (
                         <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
                           {tv("nidVerified")}
+                        </span>
+                      ) : readyForReview ? (
+                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                          {tv("status.pending")}
                         </span>
                       ) : null}
                     </div>
@@ -1349,6 +1405,36 @@ export function AdminProfilesPanel({
                           "nid",
                         )}
                       />
+                    ) : null}
+                    {canReviewMedia && readyForReview && !verifiedAt ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {canApproveNid ? (
+                          <button
+                            type="button"
+                            disabled={nidBusy}
+                            onClick={() =>
+                              void handleNidReview(subject, "approved")
+                            }
+                            className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                          >
+                            {tv("approveNidOnly")}
+                          </button>
+                        ) : (
+                          <p className="w-full text-sm font-medium text-amber-900">
+                            {tv("staffAssisted.adminApproveOnly")}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={nidBusy}
+                          onClick={() =>
+                            setMediaRejectTarget({ kind: "nid", subject })
+                          }
+                          className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          {tv("rejectNid")}
+                        </button>
+                      </div>
                     ) : null}
                   </section>
                 );
@@ -1468,34 +1554,50 @@ export function AdminProfilesPanel({
         )}
       </section>
 
-      {photoRejectTarget ? (
+      {mediaRejectTarget ? (
         <VerificationRejectDialog
           title={
-            photoRejectTarget.photoType === "primary"
-              ? tv("rejectDialog.photoPrimaryTitle")
-              : isOtherGalleryPhoto({
-                    id: "",
-                    sortOrder: photoRejectTarget.gallerySortOrder ?? 0,
-                  })
-                ? tv("rejectDialog.otherPhotoTitle")
-                : tv("rejectDialog.familyPhotoTitle")
+            mediaRejectTarget.kind === "photo"
+              ? mediaRejectTarget.photoType === "primary"
+                ? tv("rejectDialog.photoPrimaryTitle")
+                : isOtherGalleryPhoto({
+                      id: "",
+                      sortOrder: mediaRejectTarget.gallerySortOrder ?? 0,
+                    })
+                  ? tv("rejectDialog.otherPhotoTitle")
+                  : tv("rejectDialog.familyPhotoTitle")
+              : mediaRejectTarget.subject === "creator"
+                ? tv("rejectDialog.creatorNidTitle")
+                : tv("rejectDialog.nidTitle")
           }
           hint={
-            photoRejectTarget.photoType === "primary"
-              ? tv("rejectDialog.photoPrimaryHint")
-              : isOtherGalleryPhoto({
-                    id: "",
-                    sortOrder: photoRejectTarget.gallerySortOrder ?? 0,
-                  })
-                ? tv("rejectDialog.otherPhotoHint")
-                : tv("rejectDialog.familyPhotoHint")
+            mediaRejectTarget.kind === "photo"
+              ? mediaRejectTarget.photoType === "primary"
+                ? tv("rejectDialog.photoPrimaryHint")
+                : isOtherGalleryPhoto({
+                      id: "",
+                      sortOrder: mediaRejectTarget.gallerySortOrder ?? 0,
+                    })
+                  ? tv("rejectDialog.otherPhotoHint")
+                  : tv("rejectDialog.familyPhotoHint")
+              : mediaRejectTarget.subject === "creator"
+                ? tv("rejectDialog.creatorNidHint")
+                : tv("rejectDialog.nidHint")
           }
-          submitting={actingPhotoId === photoRejectTarget.photoId}
-          onCancel={() => setPhotoRejectTarget(null)}
+          submitting={
+            mediaRejectTarget.kind === "photo"
+              ? actingPhotoId === mediaRejectTarget.photoId
+              : actingNidKey === `nid-${mediaRejectTarget.subject}-rejected`
+          }
+          onCancel={() => setMediaRejectTarget(null)}
           onConfirm={(officerMessage) => {
-            const target = photoRejectTarget;
-            setPhotoRejectTarget(null);
-            void handlePhotoReview(target.photoId, "rejected", officerMessage);
+            const target = mediaRejectTarget;
+            setMediaRejectTarget(null);
+            if (target.kind === "photo") {
+              void handlePhotoReview(target.photoId, "rejected", officerMessage);
+              return;
+            }
+            void handleNidReview(target.subject, "rejected", officerMessage);
           }}
         />
       ) : null}

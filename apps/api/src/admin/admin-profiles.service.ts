@@ -21,7 +21,10 @@ import { UpdatePartnerDto } from '../profiles/dto/update-partner.dto';
 import { UpdatePersonalDto } from '../profiles/dto/update-personal.dto';
 import { ProfilesService } from '../profiles/profiles.service';
 import { buildVerificationBiodataSnapshotFromProfile } from '../verification/verification-biodata-snapshot';
-import { isVerificationPackageComplete } from '../verification/verification-status';
+import {
+  hasSubmittedVerificationPackage,
+  isVerificationPackageComplete,
+} from '../verification/verification-status';
 import { VerificationService } from '../verification/verification.service';
 
 export type AdminBiodataSection = 'personal' | 'family' | 'partner' | 'marital';
@@ -566,6 +569,11 @@ export class AdminProfilesService {
           AND: [
             { photos: { some: { type: ProfilePhotoType.primary } } },
             { nidDocuments: { some: {} } },
+            {
+              profileBiodataReviewStatus: {
+                in: [MediaReviewStatus.pending, MediaReviewStatus.approved],
+              },
+            },
           ],
         },
       },
@@ -823,22 +831,24 @@ export class AdminProfilesService {
     if (!profile) return [];
 
     // Draft uploads can sit as "pending" before Submit. Only count VO-ready packages.
+    const packageProfile = {
+      creationMode: profile.creationMode,
+      nidVerifiedAt: profile.nidVerifiedAt,
+      creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
+      profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+      identityDocumentKind: profile.identityDocumentKind,
+      photos: profile.photos,
+      nidDocuments: profile.nidDocuments,
+      user: {
+        phone: user.phone,
+        phoneReviewStatus: user.phoneReviewStatus,
+        phoneVerifiedAt: user.phoneVerifiedAt,
+        emailVerifiedAt: user.emailVerifiedAt,
+      },
+    };
     if (
-      !isVerificationPackageComplete({
-        creationMode: profile.creationMode,
-        nidVerifiedAt: profile.nidVerifiedAt,
-        creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
-        profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
-        identityDocumentKind: profile.identityDocumentKind,
-        photos: profile.photos,
-        nidDocuments: profile.nidDocuments,
-        user: {
-          phone: user.phone,
-          phoneReviewStatus: user.phoneReviewStatus,
-          phoneVerifiedAt: user.phoneVerifiedAt,
-          emailVerifiedAt: user.emailVerifiedAt,
-        },
-      })
+      !isVerificationPackageComplete(packageProfile) ||
+      !hasSubmittedVerificationPackage(packageProfile)
     ) {
       return [];
     }

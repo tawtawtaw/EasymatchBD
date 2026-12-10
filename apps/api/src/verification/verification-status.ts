@@ -234,6 +234,16 @@ export function isVerificationPackageComplete(
   return true;
 }
 
+/** Member/staff must have clicked Submit at least once (biodata pending or approved). */
+export function hasSubmittedVerificationPackage(
+  profile: Pick<VerificationPackageProfile, 'profileBiodataReviewStatus'>,
+): boolean {
+  return (
+    profile.profileBiodataReviewStatus === MediaReviewStatus.pending ||
+    profile.profileBiodataReviewStatus === MediaReviewStatus.approved
+  );
+}
+
 /**
  * Main VO queue: only fully submitted packages that still need review work.
  * Incomplete drafts (photo uploaded, NID missing, etc.) stay out.
@@ -242,6 +252,11 @@ export function isEligibleForVerificationQueue(
   profile: VerificationPackageProfile,
 ): boolean {
   if (!isVerificationPackageComplete(profile)) {
+    return false;
+  }
+
+  // Uploaded media without Submit must not enter the VO queue.
+  if (!hasSubmittedVerificationPackage(profile)) {
     return false;
   }
 
