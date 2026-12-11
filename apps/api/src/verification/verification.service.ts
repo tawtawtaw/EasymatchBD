@@ -402,6 +402,8 @@ export class VerificationService {
       email: profile.user.email,
       identityDocumentKind: profile.identityDocumentKind,
       isVerified: profile.isVerified,
+      isPaused: profile.isPaused,
+      pausedAt: profile.pausedAt?.toISOString() ?? null,
       verifiedOnBehalf: profile.verifiedOnBehalf,
       creationMode: profile.creationMode,
       onBehalfRelation: profile.onBehalfRelation,

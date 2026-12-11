@@ -19,6 +19,7 @@ import { UpdateFamilyDto } from '../profiles/dto/update-family.dto';
 import { UpdateMaritalDto } from '../profiles/dto/update-marital.dto';
 import { UpdatePartnerDto } from '../profiles/dto/update-partner.dto';
 import { UpdatePersonalDto } from '../profiles/dto/update-personal.dto';
+import { ProfilePauseService } from '../profiles/profile-pause.service';
 import { ProfilesService } from '../profiles/profiles.service';
 import { buildVerificationBiodataSnapshotFromProfile } from '../verification/verification-biodata-snapshot';
 import {
@@ -100,11 +101,54 @@ export class AdminProfilesService {
     private readonly prisma: PrismaService,
     private readonly verification: VerificationService,
     private readonly profiles: ProfilesService,
+    private readonly profilePause: ProfilePauseService,
     private readonly staffAudit: StaffAuditService,
   ) {}
 
   async getMemberProfile(profileId: string) {
     return this.verification.getSubmission(profileId);
+  }
+
+  async unpauseMember(actor: AdminActor, profileId: string, reason?: string) {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: {
+        id: true,
+        userId: true,
+        profileCode: true,
+        isPaused: true,
+        user: { select: { isActive: true } },
+      },
+    });
+    if (!profile) {
+      throw new NotFoundException('Profile not found');
+    }
+    if (!profile.user.isActive) {
+      throw new NotFoundException('This account is no longer active');
+    }
+
+    const result = await this.profilePause.reactivateProfile(profile.userId);
+    const reasonText = reason?.trim() || null;
+    await this.staffAudit.log({
+      actorId: actor.id,
+      actorRole: actor.role,
+      category: StaffActivityCategory.admin,
+      action: 'profile.unpause',
+      summary: `Unpaused profile ${profile.profileCode ?? profileId}${reasonText ? ` — ${reasonText}` : ''}`.slice(
+        0,
+        500,
+      ),
+      httpMethod: 'POST',
+      path: `/admin/profiles/members/${profileId}/unpause`,
+      entityType: 'profile',
+      entityId: profileId,
+      metadata: {
+        profileCode: profile.profileCode,
+        reason: reasonText,
+        wasPaused: profile.isPaused,
+      },
+    });
+    return result;
   }
 
   async updateMemberPersonal(

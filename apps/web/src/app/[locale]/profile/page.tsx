@@ -1307,6 +1307,7 @@ export default function ProfilePage() {
         {isMemberProfile ? (
           <ProfileAccountStatusPanel
             isPaused={isProfilePaused}
+            canPause={Boolean(profile?.isVerified)}
             pausedAt={authSession?.pausedAt ?? profilePausedAt}
             onStatusChange={(paused) => {
               setProfilePaused(paused);

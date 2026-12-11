@@ -13,12 +13,15 @@ import {
 type Props = {
   isPaused: boolean;
   pausedAt?: string | null;
+  /** Pause is only offered after the profile is fully verified. */
+  canPause?: boolean;
   onStatusChange?: (isPaused: boolean) => void;
 };
 
 export function ProfileAccountStatusPanel({
   isPaused,
   pausedAt,
+  canPause = false,
   onStatusChange,
 }: Props) {
   const t = useTranslations("profile.accountStatus");
@@ -75,7 +78,11 @@ export function ProfileAccountStatusPanel({
     >
       <h2 className="text-base font-semibold text-zinc-900">{t("title")}</h2>
       <p className="mt-1 text-sm text-zinc-600">
-        {isPaused ? t("pausedDescription") : t("activeDescription")}
+        {isPaused
+          ? t("pausedDescription")
+          : canPause
+            ? t("activeDescription")
+            : t("pauseLocked")}
       </p>
       {isPaused && pausedWhen ? (
         <p className="mt-2 text-xs text-zinc-500">{t("pausedSince", { when: pausedWhen })}</p>
@@ -95,7 +102,7 @@ export function ProfileAccountStatusPanel({
           >
             {busy ? t("reactivating") : t("reactivate")}
           </button>
-        ) : confirmPause ? (
+        ) : canPause && confirmPause ? (
           <>
             <button
               type="button"
@@ -114,7 +121,7 @@ export function ProfileAccountStatusPanel({
               {t("cancel")}
             </button>
           </>
-        ) : (
+        ) : canPause ? (
           <button
             type="button"
             disabled={busy}
@@ -123,10 +130,10 @@ export function ProfileAccountStatusPanel({
           >
             {t("pause")}
           </button>
-        )}
+        ) : null}
       </div>
 
-      {!isPaused && confirmPause ? (
+      {!isPaused && canPause && confirmPause ? (
         <p className="mt-3 text-xs text-amber-900">{t("pauseConfirmHint")}</p>
       ) : null}
     </section>

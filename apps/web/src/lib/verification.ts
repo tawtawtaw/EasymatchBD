@@ -167,6 +167,8 @@ export type VerificationSubmission = {
   email?: string | null;
   identityDocumentKind?: "nid" | "passport";
   isVerified: boolean;
+  isPaused?: boolean;
+  pausedAt?: string | null;
   verifiedOnBehalf: boolean;
   creationMode: "self" | "on_behalf" | "staff_assisted" | null;
   onBehalfRelation: string | null;

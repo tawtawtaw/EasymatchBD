@@ -94,6 +94,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       <ProfileAccountStatusPanel
         locale={locale}
         isPaused={isProfilePaused}
+        canPause={Boolean(session?.isVerified)}
         pausedAt={session?.pausedAt}
       />
 

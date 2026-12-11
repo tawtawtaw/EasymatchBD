@@ -12,6 +12,7 @@ import {
   getAdminMemberProfile,
   getAdminStaffProfile,
   listAdminProfiles,
+  unpauseAdminMemberProfile,
   needsChangeReasonsFromSubmission,
   pendingReviewReasonsFromSubmission,
   type AdminMemberLifecycleStatus,
@@ -173,6 +174,9 @@ export function AdminProfilesPanel({
   const [actingBiodataKey, setActingBiodataKey] = useState<string | null>(null);
   const [mediaRejectTarget, setMediaRejectTarget] =
     useState<MediaRejectTarget | null>(null);
+  const [unpauseConfirming, setUnpauseConfirming] = useState(false);
+  const [unpauseReason, setUnpauseReason] = useState("");
+  const [unpauseBusy, setUnpauseBusy] = useState(false);
 
   async function refreshMemberDetail(profileId: string) {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
@@ -189,15 +193,16 @@ export function AdminProfilesPanel({
             pendingReviewReasons: pending,
             phoneReviewStatus: refreshed.phoneReviewStatus ?? null,
             isVerified: refreshed.isVerified,
+            isPaused: refreshed.isPaused ?? false,
             memberStatus:
               rejected.length > 0
                 ? "needs_changes"
                 : pending.length > 0
                   ? "pending_review"
-                  : refreshed.isVerified
-                    ? "verified"
-                    : prev.memberStatus === "paused"
-                      ? "paused"
+                  : refreshed.isPaused
+                    ? "paused"
+                    : refreshed.isVerified
+                      ? "verified"
                       : "in_progress",
           }
         : prev,
@@ -211,15 +216,16 @@ export function AdminProfilesPanel({
               pendingReviewReasons: pending,
               phoneReviewStatus: refreshed.phoneReviewStatus ?? null,
               isVerified: refreshed.isVerified,
+              isPaused: refreshed.isPaused ?? false,
               memberStatus:
                 rejected.length > 0
                   ? "needs_changes"
                   : pending.length > 0
                     ? "pending_review"
-                    : refreshed.isVerified
-                      ? "verified"
-                      : item.memberStatus === "paused"
-                        ? "paused"
+                    : refreshed.isPaused
+                      ? "paused"
+                      : refreshed.isVerified
+                        ? "verified"
                         : "in_progress",
             }
           : item,
@@ -315,6 +321,26 @@ export function AdminProfilesPanel({
       onError(err instanceof Error ? err.message : "Review failed");
     } finally {
       setActingBiodataKey(null);
+    }
+  }
+
+  async function handleUnpause() {
+    if (!memberDetail) return;
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+    setUnpauseBusy(true);
+    onError(null);
+    try {
+      await unpauseAdminMemberProfile(token, memberDetail.profileId, unpauseReason);
+      setUnpauseConfirming(false);
+      setUnpauseReason("");
+      await refreshMemberDetail(memberDetail.profileId);
+      onMessage?.(t("unpause.done"));
+      void loadList();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t("unpause.failed"));
+    } finally {
+      setUnpauseBusy(false);
     }
   }
 
@@ -460,6 +486,8 @@ export function AdminProfilesPanel({
       setDeleteConfirming(false);
       setDeleteReason("");
       setEditingBiodata(false);
+      setUnpauseConfirming(false);
+      setUnpauseReason("");
       onError(null);
 
       try {
@@ -1032,6 +1060,66 @@ export function AdminProfilesPanel({
                   : null}
               </p>
             </div>
+
+            {memberDetail.isPaused ? (
+              <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-950">
+                <p className="font-semibold">{t("unpause.title")}</p>
+                <p className="mt-1">{t("unpause.hint")}</p>
+                {memberDetail.pausedAt ? (
+                  <p className="mt-1 text-xs text-violet-800">
+                    {t("unpause.since", {
+                      when: new Date(memberDetail.pausedAt).toLocaleString(),
+                    })}
+                  </p>
+                ) : null}
+                {unpauseConfirming ? (
+                  <div className="mt-3 space-y-2">
+                    <label className="block text-xs font-medium text-violet-900">
+                      {t("unpause.reasonLabel")}
+                      <textarea
+                        value={unpauseReason}
+                        onChange={(event) => setUnpauseReason(event.target.value)}
+                        rows={2}
+                        maxLength={500}
+                        className="mt-1 w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm text-zinc-900"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={unpauseBusy}
+                        onClick={() => void handleUnpause()}
+                        className="rounded-lg bg-violet-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {unpauseBusy ? t("unpause.working") : t("unpause.confirm")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={unpauseBusy}
+                        onClick={() => {
+                          setUnpauseConfirming(false);
+                          setUnpauseReason("");
+                        }}
+                        className="rounded-lg border border-violet-300 px-3 py-1.5 text-xs font-semibold text-violet-900"
+                      >
+                        {tc("cancel")}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onError(null);
+                      setUnpauseConfirming(true);
+                    }}
+                    className="mt-3 rounded-lg bg-violet-800 px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    {t("unpause.open")}
+                  </button>
+                )}
+              </div>
+            ) : null}
 
             <OfficerSubmissionContext
               createdAt={memberDetail.createdAt}

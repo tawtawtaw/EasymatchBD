@@ -481,6 +481,8 @@ const profileAccountStatus = {
     pauseFailed: "Could not pause your profile. Please try again.",
     pauseConfirmHint:
       "Pausing hides you from discovery and stops new interests, messages, and video calls. Existing connections stay visible; you can read threads but not send until you reactivate.",
+    pauseLocked:
+      "Pause is available after your profile is fully verified. Until then your profile is not shown in discovery.",
     reactivate: "Reactivate profile",
     reactivating: "Reactivating…",
     reactivateFailed: "Could not reactivate your profile. Please try again.",
@@ -507,6 +509,8 @@ const profileAccountStatus = {
     pauseFailed: "প্রোফাইল বিরতি দেওয়া যায়নি। আবার চেষ্টা করুন।",
     pauseConfirmHint:
       "বিরতি দিলে ডিসকভারি থেকে লুকাবেন এবং নতুন আগ্রহ, বার্তা ও ভিডিও কল বন্ধ হবে। পুরোনো সংযোগ থাকবে; পড়তে পারবেন কিন্তু পাঠাতে পারবেন না যত না পুনরায় সক্রিয় করেন।",
+    pauseLocked:
+      "প্রোফাইল সম্পূর্ণ যাচাই হওয়ার পর বিরতি দেওয়া যাবে। তার আগে প্রোফাইল ডিসকভারিতে দেখায় না।",
     reactivate: "প্রোফাইল পুনরায় সক্রিয় করুন",
     reactivating: "সক্রিয় করা হচ্ছে…",
     reactivateFailed: "প্রোফাইল সক্রিয় করা যায়নি। আবার চেষ্টা করুন।",

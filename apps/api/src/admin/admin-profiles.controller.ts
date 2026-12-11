@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  Post,
   Put,
   Query,
   Res,
@@ -78,6 +79,15 @@ export class AdminProfilesController {
   @Get('members/:profileId')
   getMemberProfile(@Param('profileId') profileId: string) {
     return this.adminProfiles.getMemberProfile(profileId);
+  }
+
+  @Post('members/:profileId/unpause')
+  unpauseMember(
+    @CurrentUser() user: AuthUser,
+    @Param('profileId') profileId: string,
+    @Body() body?: { reason?: string },
+  ) {
+    return this.adminProfiles.unpauseMember(user, profileId, body?.reason);
   }
 
   @Put('members/:profileId/personal')

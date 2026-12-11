@@ -36,10 +36,15 @@ export class ProfilePauseService {
   async pauseProfile(userId: string) {
     const profile = await this.prisma.profile.findUnique({
       where: { userId },
-      select: { id: true, isPaused: true },
+      select: { id: true, isPaused: true, isVerified: true },
     });
     if (!profile) {
       throw new NotFoundException('Profile not found');
+    }
+    if (!profile.isVerified) {
+      throw new BadRequestException(
+        'Pause is available after your profile is fully verified',
+      );
     }
     if (profile.isPaused) {
       throw new BadRequestException('Your profile is already paused');

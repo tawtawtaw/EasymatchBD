@@ -11,6 +11,8 @@ type Props = {
   locale: AppLocale;
   isPaused: boolean;
   pausedAt?: string | null;
+  /** Pause is only offered after the profile is fully verified. */
+  canPause?: boolean;
   onStatusChange?: (isPaused: boolean) => void;
 };
 
@@ -18,6 +20,7 @@ export function ProfileAccountStatusPanel({
   locale,
   isPaused,
   pausedAt,
+  canPause = false,
   onStatusChange,
 }: Props) {
   const copy = tProfileAccountStatus(locale);
@@ -67,7 +70,11 @@ export function ProfileAccountStatusPanel({
     <View style={styles.card}>
       <Text style={styles.title}>{copy.title}</Text>
       <Text style={styles.description}>
-        {isPaused ? copy.pausedDescription : copy.activeDescription}
+        {isPaused
+          ? copy.pausedDescription
+          : canPause
+            ? copy.activeDescription
+            : copy.pauseLocked}
       </Text>
       {isPaused && pausedWhen ? (
         <Text style={styles.pausedSince}>
@@ -90,7 +97,7 @@ export function ProfileAccountStatusPanel({
               <Text style={styles.reactivateText}>{copy.reactivate}</Text>
             )}
           </Pressable>
-        ) : confirmPause ? (
+        ) : canPause && confirmPause ? (
           <>
             <Pressable
               style={[styles.confirmPauseButton, busy && styles.buttonDisabled]}
@@ -111,7 +118,7 @@ export function ProfileAccountStatusPanel({
               <Text style={styles.cancelText}>{copy.cancel}</Text>
             </Pressable>
           </>
-        ) : (
+        ) : canPause ? (
           <Pressable
             style={[styles.pauseButton, busy && styles.buttonDisabled]}
             onPress={() => setConfirmPause(true)}
@@ -119,10 +126,10 @@ export function ProfileAccountStatusPanel({
           >
             <Text style={styles.pauseText}>{copy.pause}</Text>
           </Pressable>
-        )}
+        ) : null}
       </View>
 
-      {!isPaused && confirmPause ? (
+      {!isPaused && canPause && confirmPause ? (
         <Text style={styles.confirmHint}>{copy.pauseConfirmHint}</Text>
       ) : null}
     </View>

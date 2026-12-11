@@ -214,6 +214,22 @@ export async function getAdminStaffProfile(token: string, userId: string) {
   return readJsonResponse<AdminStaffProfileDetail>(res);
 }
 
+export async function unpauseAdminMemberProfile(
+  token: string,
+  profileId: string,
+  reason?: string,
+) {
+  const res = await apiFetch(
+    `${getApiBaseUrl()}/admin/profiles/members/${profileId}/unpause`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({ reason: reason?.trim() || undefined }),
+    },
+  );
+  return readJsonResponse<{ isPaused: boolean; pausedAt: string | null }>(res);
+}
+
 export async function getAdminMemberProfile(token: string, profileId: string) {
   const res = await apiFetch(
     `${getApiBaseUrl()}/admin/profiles/members/${profileId}`,

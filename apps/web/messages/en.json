@@ -1019,6 +1019,7 @@
       "pausing": "Pausing…",
       "pauseFailed": "Could not pause your profile. Please try again.",
       "pauseConfirmHint": "Pausing hides you from discovery and stops new interests, messages, and video calls. Existing connections stay visible; you can read threads but not send until you reactivate.",
+      "pauseLocked": "Pause is available after your profile is fully verified. Until then your profile is not shown in discovery.",
       "reactivate": "Reactivate profile",
       "reactivating": "Reactivating…",
       "reactivateFailed": "Could not reactivate your profile. Please try again.",
@@ -1992,6 +1993,17 @@
     "profiles": {
       "title": "All profiles",
       "hint": "Browse members by verification status. Deleted accounts stay hidden unless you enable the option below.",
+      "unpause": {
+        "title": "Profile is paused",
+        "hint": "Unpausing puts the profile back into discovery if it is fully verified. Interests declined and calls cancelled when it was paused stay ended.",
+        "since": "Paused since {when}",
+        "reasonLabel": "Reason (optional)",
+        "open": "Unpause profile",
+        "confirm": "Confirm unpause",
+        "working": "Unpausing…",
+        "done": "Profile unpaused.",
+        "failed": "Could not unpause this profile."
+      },
       "count": "{count} account(s)",
       "empty": "No profiles match your search.",
       "selectProfile": "Select a profile to view details.",
