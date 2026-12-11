@@ -34,6 +34,7 @@ import {
   removeOtherPhoto,
   reviewNid,
   reviewPhoto,
+  reviewProfileBiodata,
   type VerificationSubmission,
 } from "@/lib/verification";
 import {
@@ -52,6 +53,9 @@ type MediaRejectTarget =
   | {
       kind: "nid";
       subject: "member" | "creator";
+    }
+  | {
+      kind: "biodata";
     };
 
 type AdminProfilesPanelProps = {
@@ -166,6 +170,7 @@ export function AdminProfilesPanel({
   const [removingPhotoId, setRemovingPhotoId] = useState<string | null>(null);
   const [actingPhotoId, setActingPhotoId] = useState<string | null>(null);
   const [actingNidKey, setActingNidKey] = useState<string | null>(null);
+  const [actingBiodataKey, setActingBiodataKey] = useState<string | null>(null);
   const [mediaRejectTarget, setMediaRejectTarget] =
     useState<MediaRejectTarget | null>(null);
 
@@ -277,6 +282,39 @@ export function AdminProfilesPanel({
       onError(err instanceof Error ? err.message : "Review failed");
     } finally {
       setActingNidKey(null);
+    }
+  }
+
+  async function handleBiodataReview(
+    decision: "approved" | "rejected",
+    officerMessage?: string,
+  ) {
+    if (!memberDetail || !canReviewMedia) return;
+    const staffAssisted = isStaffAssistedProfile(memberDetail);
+    if (decision === "approved" && staffAssisted && !canEditBiodata) return;
+
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token) return;
+
+    const actingKey = `biodata-${decision}`;
+    setActingBiodataKey(actingKey);
+    onError(null);
+    try {
+      await reviewProfileBiodata(
+        token,
+        memberDetail.profileId,
+        decision,
+        officerMessage,
+      );
+      await refreshMemberDetail(memberDetail.profileId);
+      onMessage?.(
+        tv(decision === "approved" ? "biodataApproved" : "biodataRejected"),
+      );
+      void loadList();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Review failed");
+    } finally {
+      setActingBiodataKey(null);
     }
   }
 
@@ -1141,9 +1179,21 @@ export function AdminProfilesPanel({
             {!editingBiodata ? (
               <VerificationProfileDetails
                 submission={memberDetail}
-                acting={null}
-                onBiodataReview={() => undefined}
-                readOnly
+                acting={actingBiodataKey}
+                onBiodataReview={(decision) => {
+                  if (decision === "approved") {
+                    void handleBiodataReview("approved");
+                    return;
+                  }
+                  setMediaRejectTarget({ kind: "biodata" });
+                }}
+                onRequestBiodataReject={() =>
+                  setMediaRejectTarget({ kind: "biodata" })
+                }
+                readOnly={!canReviewMedia}
+                canApprove={
+                  !isStaffAssistedProfile(memberDetail) || canEditBiodata
+                }
                 dropdowns={dropdowns}
               />
             ) : null}
@@ -1566,9 +1616,11 @@ export function AdminProfilesPanel({
                     })
                   ? tv("rejectDialog.otherPhotoTitle")
                   : tv("rejectDialog.familyPhotoTitle")
-              : mediaRejectTarget.subject === "creator"
-                ? tv("rejectDialog.creatorNidTitle")
-                : tv("rejectDialog.nidTitle")
+              : mediaRejectTarget.kind === "biodata"
+                ? tv("rejectDialog.biodataTitle")
+                : mediaRejectTarget.subject === "creator"
+                  ? tv("rejectDialog.creatorNidTitle")
+                  : tv("rejectDialog.nidTitle")
           }
           hint={
             mediaRejectTarget.kind === "photo"
@@ -1580,14 +1632,18 @@ export function AdminProfilesPanel({
                     })
                   ? tv("rejectDialog.otherPhotoHint")
                   : tv("rejectDialog.familyPhotoHint")
-              : mediaRejectTarget.subject === "creator"
-                ? tv("rejectDialog.creatorNidHint")
-                : tv("rejectDialog.nidHint")
+              : mediaRejectTarget.kind === "biodata"
+                ? tv("rejectDialog.biodataHint")
+                : mediaRejectTarget.subject === "creator"
+                  ? tv("rejectDialog.creatorNidHint")
+                  : tv("rejectDialog.nidHint")
           }
           submitting={
             mediaRejectTarget.kind === "photo"
               ? actingPhotoId === mediaRejectTarget.photoId
-              : actingNidKey === `nid-${mediaRejectTarget.subject}-rejected`
+              : mediaRejectTarget.kind === "biodata"
+                ? actingBiodataKey === "biodata-rejected"
+                : actingNidKey === `nid-${mediaRejectTarget.subject}-rejected`
           }
           onCancel={() => setMediaRejectTarget(null)}
           onConfirm={(officerMessage) => {
@@ -1595,6 +1651,10 @@ export function AdminProfilesPanel({
             setMediaRejectTarget(null);
             if (target.kind === "photo") {
               void handlePhotoReview(target.photoId, "rejected", officerMessage);
+              return;
+            }
+            if (target.kind === "biodata") {
+              void handleBiodataReview("rejected", officerMessage);
               return;
             }
             void handleNidReview(target.subject, "rejected", officerMessage);
