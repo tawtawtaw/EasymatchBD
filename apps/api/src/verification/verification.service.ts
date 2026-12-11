@@ -45,6 +45,7 @@ import {
 } from './verification-biodata-snapshot';
 import { StaffAssistedService } from './staff-assisted.service';
 import {
+  hasSubmittedVerificationPackage,
   isEligibleForVerificationQueue,
   isNidReadyForReview,
   isProfileFullyVerified,
@@ -643,7 +644,14 @@ export class VerificationService {
     const photo = await this.prisma.profilePhoto.findUnique({
       where: { id: photoId },
       include: {
-        profile: { select: { id: true, userId: true, user: { select: { isActive: true } } } },
+        profile: {
+          select: {
+            id: true,
+            userId: true,
+            profileBiodataReviewStatus: true,
+            user: { select: { isActive: true } },
+          },
+        },
       },
     });
 
@@ -665,6 +673,14 @@ export class VerificationService {
 
     if (decision === 'rejected') {
       this.requireRejectionMessage(officerMessage);
+    } else if (
+      !hasSubmittedVerificationPackage({
+        profileBiodataReviewStatus: photo.profile.profileBiodataReviewStatus,
+      })
+    ) {
+      throw new BadRequestException(
+        'Member has not submitted the profile yet. Approve photos after biodata is submitted.',
+      );
     }
 
     const updated = await this.prisma.profilePhoto.update({
@@ -817,6 +833,10 @@ export class VerificationService {
 
     if (decision === 'rejected') {
       this.requireRejectionMessage(officerMessage);
+    } else if (!hasSubmittedVerificationPackage(profile)) {
+      throw new BadRequestException(
+        'Member has not submitted the profile yet. Approve NID after biodata is submitted.',
+      );
     }
 
     const now = new Date();

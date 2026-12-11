@@ -804,6 +804,16 @@ export default function VerificationPage() {
                   />
                 ) : null}
 
+                {submission.profileBiodataReviewStatus !== "pending" &&
+                submission.profileBiodataReviewStatus !== "approved" &&
+                (submission.photos.some((photo) => photo.status === "pending") ||
+                  submission.nidReadyForReview ||
+                  submission.creatorNidReadyForReview) ? (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                    {t("approveAfterSubmit")}
+                  </p>
+                ) : null}
+
                 <section className="border-t border-zinc-200 pt-8">
                   <h2 className="text-lg font-bold text-zinc-900">{t("photosSection")}</h2>
                   {submission.photos.length === 0 ? (
@@ -872,16 +882,21 @@ export default function VerificationPage() {
                             <div className="mt-3 flex flex-wrap gap-2">
                               {photo.status === "pending" ? (
                                 <>
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() =>
-                                      handlePhotoReview(photo.id, "approved")
-                                    }
-                                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                                  >
-                                    {t("approve")}
-                                  </button>
+                                  {submission.profileBiodataReviewStatus ===
+                                    "pending" ||
+                                  submission.profileBiodataReviewStatus ===
+                                    "approved" ? (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        handlePhotoReview(photo.id, "approved")
+                                      }
+                                      className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                    >
+                                      {t("approve")}
+                                    </button>
+                                  ) : null}
                                   <button
                                     type="button"
                                     disabled={busy}
@@ -1050,7 +1065,10 @@ export default function VerificationPage() {
 
                             {readyForReview && !verifiedAt ? (
                               <div className="mt-4 flex flex-wrap gap-2">
-                                {canApproveBiodataNid ? (
+                                {submission.profileBiodataReviewStatus !==
+                                  "pending" &&
+                                submission.profileBiodataReviewStatus !==
+                                  "approved" ? null : canApproveBiodataNid ? (
                                   <button
                                     type="button"
                                     disabled={acting?.startsWith(`nid-${subject}-`) ?? false}

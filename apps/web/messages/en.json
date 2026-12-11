@@ -1678,6 +1678,7 @@
     "familyPhoto": "Family photo",
     "approve": "Approve",
     "reject": "Reject",
+    "approveAfterSubmit": "Not submitted yet — approve photos and NID after the member submits the profile. You can still reject.",
     "remove": "Remove",
     "photoApproved": "Photo approved.",
     "photoRejected": "Photo rejected.",

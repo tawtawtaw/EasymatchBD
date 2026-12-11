@@ -1198,6 +1198,16 @@ export function AdminProfilesPanel({
               />
             ) : null}
 
+            {memberDetail.profileBiodataReviewStatus !== "pending" &&
+            memberDetail.profileBiodataReviewStatus !== "approved" &&
+            (memberDetail.photos.some((photo) => photo.status === "pending") ||
+              memberDetail.nidReadyForReview ||
+              memberDetail.creatorNidReadyForReview) ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                {tv("approveAfterSubmit")}
+              </p>
+            ) : null}
+
             {memberDetail.photos.length > 0 ? (
               <section>
                 <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
@@ -1266,16 +1276,24 @@ export function AdminProfilesPanel({
                           <div className="mt-3 flex flex-wrap gap-2">
                             {canReviewMedia && photo.status === "pending" ? (
                               <>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void handlePhotoReview(photo.id, "approved")
-                                  }
-                                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                                >
-                                  {tv("approve")}
-                                </button>
+                                {memberDetail.profileBiodataReviewStatus ===
+                                  "pending" ||
+                                memberDetail.profileBiodataReviewStatus ===
+                                  "approved" ? (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void handlePhotoReview(
+                                        photo.id,
+                                        "approved",
+                                      )
+                                    }
+                                    className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                  >
+                                    {tv("approve")}
+                                  </button>
+                                ) : null}
                                 <button
                                   type="button"
                                   disabled={busy}
@@ -1345,8 +1363,13 @@ export function AdminProfilesPanel({
                 const authToken =
                   localStorage.getItem(AUTH_TOKEN_KEY) ?? "";
                 const staffAssisted = isStaffAssistedProfile(memberDetail);
+                const biodataSubmitted =
+                  memberDetail.profileBiodataReviewStatus === "pending" ||
+                  memberDetail.profileBiodataReviewStatus === "approved";
                 const canApproveNid =
-                  canReviewMedia && (!staffAssisted || canEditBiodata);
+                  canReviewMedia &&
+                  biodataSubmitted &&
+                  (!staffAssisted || canEditBiodata);
                 const nidBusy =
                   actingNidKey === `nid-${subject}-approved` ||
                   actingNidKey === `nid-${subject}-rejected`;
@@ -1469,11 +1492,11 @@ export function AdminProfilesPanel({
                           >
                             {tv("approveNidOnly")}
                           </button>
-                        ) : (
+                        ) : biodataSubmitted ? (
                           <p className="w-full text-sm font-medium text-amber-900">
                             {tv("staffAssisted.adminApproveOnly")}
                           </p>
-                        )}
+                        ) : null}
                         <button
                           type="button"
                           disabled={nidBusy}
