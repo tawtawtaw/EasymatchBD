@@ -333,9 +333,13 @@ export class AdminProfilesService {
       },
     } satisfies Prisma.UserInclude;
 
-    // Package-complete pending vs draft-with-pending-media cannot be expressed fully
-    // in SQL, so these two chips paginate after derive().
-    if (status === 'pending_review' || status === 'in_progress') {
+    // Package-complete pending vs draft uploads, and paused-with-draft-media,
+    // cannot be expressed fully in SQL. These chips paginate after derive().
+    if (
+      status === 'pending_review' ||
+      status === 'in_progress' ||
+      status === 'paused'
+    ) {
       const candidateWhere = this.buildUserWhere(
         query.q,
         kind,
@@ -349,7 +353,9 @@ export class AdminProfilesService {
         is:
           status === 'in_progress'
             ? { isVerified: false, isPaused: false }
-            : {},
+            : status === 'paused'
+              ? { isPaused: true }
+              : {},
       };
       candidateWhere.AND = [
         ...(Array.isArray(candidateWhere.AND)
