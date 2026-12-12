@@ -166,9 +166,19 @@ function formatAddress(
   );
 }
 
+function presentStoredValue(value: string) {
+  if (!value.includes("_")) return value;
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 function summarizeList(
   rows: Array<Record<string, unknown>> | null | undefined,
   keys: string[],
+  formatValue: (key: string, value: unknown) => string,
 ) {
   if (!rows?.length) return "—";
   return rows
@@ -177,7 +187,9 @@ function summarizeList(
         .map((key) => {
           const value = row[key];
           if (value == null || value === "") return null;
-          return String(value);
+          const formatted = formatValue(key, value);
+          if (!formatted || formatted === "—") return null;
+          return presentStoredValue(formatted);
         })
         .filter(Boolean);
       return `${index + 1}. ${parts.join(" · ") || "—"}`;
@@ -612,10 +624,12 @@ export function AdminPairBiodataCompareModal({
       summarizeList(
         profileA.siblings as unknown as Array<Record<string, unknown>>,
         ["relationship", "name", "profession", "maritalStatus"],
+        fmt,
       ),
       summarizeList(
         profileB.siblings as unknown as Array<Record<string, unknown>>,
         ["relationship", "name", "profession", "maritalStatus"],
+        fmt,
       ),
     );
 
