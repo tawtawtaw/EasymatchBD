@@ -159,6 +159,7 @@ export class StaffAuditService implements OnModuleInit {
     filters: DiscoveryFilterInput,
     rowCount: number,
     truncated: boolean,
+    lifecycleStatus = 'verified',
   ) {
     const filterSummary = this.summarizeDiscoveryFilters(filters);
     const truncatedNote = truncated ? ' (capped at max rows)' : '';
@@ -167,11 +168,11 @@ export class StaffAuditService implements OnModuleInit {
       actorRole: actor.role,
       category: StaffActivityCategory.admin,
       action: 'biodata.csv_export',
-      summary: `Downloaded biodata CSV — ${rowCount} profile(s)${truncatedNote}; filters: ${filterSummary}`,
+      summary: `Downloaded biodata CSV — ${rowCount} profile(s)${truncatedNote}; status=${lifecycleStatus}; filters: ${filterSummary}`,
       httpMethod: 'GET',
       path: '/admin/profiles/export.csv',
       entityType: 'biodata_csv_export',
-      metadata: { filters, rowCount, truncated },
+      metadata: { filters, lifecycleStatus, rowCount, truncated },
     });
   }
 

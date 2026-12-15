@@ -16,10 +16,14 @@ import {
   formatNidDocumentsForExport,
   type DropdownMap,
 } from '../profiles/biodata-field-format';
+import type { DiscoveryFilterInput } from '../discovery/discovery-filters';
 import {
-  buildPublicBrowseProfileWhere,
-  type DiscoveryFilterInput,
-} from '../discovery/discovery-filters';
+  applyExportLifecycleStatusFilter,
+  buildBiodataExportDiscoveryWhere,
+  deriveExportLifecycleStatus,
+  needsExportLifecycleDeriveFilter,
+  type BiodataExportLifecycleStatus,
+} from './admin-biodata-export-lifecycle';
 import { buildCsvDocument } from './csv-serialize';
 
 const MAX_EXPORT_ROWS = 5_000;
@@ -28,6 +32,7 @@ const EXPORT_BATCH_SIZE = 200;
 const META_COLUMNS = [
   'profile_id',
   'profile_code',
+  'lifecycle_status',
   'phone',
   'phone_verified_at',
   'is_verified',
@@ -60,6 +65,7 @@ export class AdminBiodataCsvExportService {
   async exportCsv(
     filters: DiscoveryFilterInput,
     locale = 'en',
+    lifecycleStatus: BiodataExportLifecycleStatus = 'verified',
   ): Promise<{
     csv: string;
     rowCount: number;
@@ -82,30 +88,80 @@ export class AdminBiodataCsvExportService {
       minPrivacyLevel: row.minPrivacyLevel,
     }));
 
-    const where = buildPublicBrowseProfileWhere(filters);
-    const total = await this.prisma.profile.count({ where });
-    const exportLimit = Math.min(total, MAX_EXPORT_ROWS);
-    const truncated = total > MAX_EXPORT_ROWS;
+    const where = buildBiodataExportDiscoveryWhere(filters);
+    applyExportLifecycleStatusFilter(where, lifecycleStatus);
 
     const prefixedColumns = new Set<string>();
     const flatRows: Record<string, string>[] = [];
+    let truncated = false;
 
-    for (let skip = 0; skip < exportLimit; skip += EXPORT_BATCH_SIZE) {
-      const batch = await this.prisma.profile.findMany({
-        where,
-        include: biodataAuditExportInclude,
-        orderBy: [{ updatedAt: 'desc' }, { profileCode: 'asc' }],
-        skip,
-        take: Math.min(EXPORT_BATCH_SIZE, exportLimit - skip),
-      });
+    if (needsExportLifecycleDeriveFilter(lifecycleStatus)) {
+      // Package-complete pending / pause edge cases need the same derive as Admin Profiles.
+      let skip = 0;
+      for (;;) {
+        const batch = await this.prisma.profile.findMany({
+          where,
+          include: biodataAuditExportInclude,
+          orderBy: [{ updatedAt: 'desc' }, { profileCode: 'asc' }],
+          skip,
+          take: EXPORT_BATCH_SIZE,
+        });
+        if (batch.length === 0) break;
 
-      for (const profile of batch) {
-        const exportRow = buildAuditBiodataExport(profile, privacyRules);
-        const flat = this.flattenAuditExport(exportRow, dropdownMap, locale);
-        for (const key of Object.keys(flat)) {
-          prefixedColumns.add(key);
+        for (const profile of batch) {
+          const derived = deriveExportLifecycleStatus(profile);
+          if (derived !== lifecycleStatus) continue;
+
+          if (flatRows.length >= MAX_EXPORT_ROWS) {
+            truncated = true;
+            break;
+          }
+
+          const exportRow = buildAuditBiodataExport(profile, privacyRules);
+          const flat = this.flattenAuditExport(
+            exportRow,
+            dropdownMap,
+            locale,
+            derived,
+          );
+          for (const key of Object.keys(flat)) {
+            prefixedColumns.add(key);
+          }
+          flatRows.push(flat);
         }
-        flatRows.push(flat);
+
+        if (truncated) break;
+        skip += batch.length;
+        if (batch.length < EXPORT_BATCH_SIZE) break;
+      }
+    } else {
+      const total = await this.prisma.profile.count({ where });
+      const exportLimit = Math.min(total, MAX_EXPORT_ROWS);
+      truncated = total > MAX_EXPORT_ROWS;
+
+      for (let skip = 0; skip < exportLimit; skip += EXPORT_BATCH_SIZE) {
+        const batch = await this.prisma.profile.findMany({
+          where,
+          include: biodataAuditExportInclude,
+          orderBy: [{ updatedAt: 'desc' }, { profileCode: 'asc' }],
+          skip,
+          take: Math.min(EXPORT_BATCH_SIZE, exportLimit - skip),
+        });
+
+        for (const profile of batch) {
+          const derived = deriveExportLifecycleStatus(profile);
+          const exportRow = buildAuditBiodataExport(profile, privacyRules);
+          const flat = this.flattenAuditExport(
+            exportRow,
+            dropdownMap,
+            locale,
+            derived,
+          );
+          for (const key of Object.keys(flat)) {
+            prefixedColumns.add(key);
+          }
+          flatRows.push(flat);
+        }
       }
     }
 
@@ -133,11 +189,13 @@ export class AdminBiodataCsvExportService {
     exportRow: AuditExportRow,
     dropdowns: DropdownMap,
     locale: string,
+    lifecycleStatus: string,
   ): Record<string, string> {
     const personal = exportRow.personal;
     const flat: Record<string, string> = {
       profile_id: exportRow.profileId,
       profile_code: exportRow.profileCode,
+      lifecycle_status: lifecycleStatus,
     };
 
     const verification = exportRow.verification;
@@ -248,4 +306,3 @@ export class AdminBiodataCsvExportService {
     }
   }
 }
-

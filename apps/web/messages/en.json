@@ -2132,10 +2132,20 @@
     },
     "biodataExport": {
       "title": "Biodata CSV export",
-      "subtitle": "Search verified member biodata using the same filters as the public browse page, then download a CSV for audit or reporting.",
+      "subtitle": "Filter member biodata by lifecycle status and the same discovery fields as public browse, then download a CSV for audit or reporting.",
+      "statusLabel": "Profile status",
+      "statusHint": "Defaults to verified (live browse). Choose another status to export pending, in-progress, paused, or all active profiles.",
+      "status": {
+        "verified": "Verified",
+        "pending_review": "Pending review",
+        "needs_changes": "Needs changes",
+        "in_progress": "In progress",
+        "paused": "Paused",
+        "all": "All active"
+      },
       "downloadCsv": "Download CSV",
       "downloading": "Preparing CSV…",
-      "downloadHint": "Exports full biodata at Serious Marriage Consideration (level 3), including phone and verification status. Gender is required.",
+      "downloadHint": "Exports full biodata at Serious Marriage Consideration (level 3), including phone, verification fields, and a lifecycle_status column. Gender is required. Cap is 5,000 rows.",
       "genderRequired": "Select gender (male or female) before exporting.",
       "privacyNote": "Super admin only. Handle exported data according to your privacy and data-protection policies.",
       "success": "Downloaded {count} profile(s) as CSV.",

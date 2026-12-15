@@ -20,15 +20,35 @@ function parseFilename(contentDisposition: string | null): string | null {
   return match?.[1] ?? null;
 }
 
+export type BiodataExportLifecycleStatus =
+  | "verified"
+  | "pending_review"
+  | "needs_changes"
+  | "in_progress"
+  | "paused"
+  | "all";
+
+export const BIODATA_EXPORT_LIFECYCLE_STATUSES: BiodataExportLifecycleStatus[] =
+  [
+    "verified",
+    "pending_review",
+    "needs_changes",
+    "in_progress",
+    "paused",
+    "all",
+  ];
+
 export async function downloadAdminBiodataCsv(
   token: string,
   filters: DiscoveryFilters,
   locale = "en",
+  lifecycleStatus: BiodataExportLifecycleStatus = "verified",
 ): Promise<AdminBiodataCsvExportResult> {
   const params = searchParamsFromFilters(filters);
   if (locale === "bn") {
     params.set("locale", "bn");
   }
+  params.set("status", lifecycleStatus);
   const res = await apiFetch(
     `${apiUrl()}/admin/profiles/export.csv?${params.toString()}`,
     {

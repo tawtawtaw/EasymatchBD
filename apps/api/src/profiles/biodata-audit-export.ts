@@ -7,7 +7,15 @@ import {
 } from '../privacy/profile-privacy-filter';
 
 export const biodataAuditExportInclude = {
-  user: { select: { phone: true, phoneVerifiedAt: true, isActive: true } },
+  user: {
+    select: {
+      phone: true,
+      phoneVerifiedAt: true,
+      emailVerifiedAt: true,
+      isActive: true,
+      phoneReviewStatus: true,
+    },
+  },
   familyInfo: true,
   siblings: true,
   paternalRelatives: true,

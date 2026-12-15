@@ -23,6 +23,7 @@ import { UpdateMaritalDto } from '../profiles/dto/update-marital.dto';
 import { UpdatePartnerDto } from '../profiles/dto/update-partner.dto';
 import { UpdatePersonalDto } from '../profiles/dto/update-personal.dto';
 import { AdminBiodataCsvExportService } from './admin-biodata-csv-export.service';
+import { parseBiodataExportLifecycleStatus } from './admin-biodata-export-lifecycle';
 import {
   AdminProfilesService,
   type AdminMemberLifecycleStatus,
@@ -64,11 +65,21 @@ export class AdminProfilesController {
   ) {
     const filters = parseDiscoveryFilters(query);
     const locale = query.locale?.trim() === 'bn' ? 'bn' : 'en';
-    const { csv, rowCount, truncated } =
-      await this.biodataCsvExport.exportCsv(filters, locale);
-    await this.staffAudit.logBiodataCsvExport(user, filters, rowCount, truncated);
+    const lifecycleStatus = parseBiodataExportLifecycleStatus(query.status);
+    const { csv, rowCount, truncated } = await this.biodataCsvExport.exportCsv(
+      filters,
+      locale,
+      lifecycleStatus,
+    );
+    await this.staffAudit.logBiodataCsvExport(
+      user,
+      filters,
+      rowCount,
+      truncated,
+      lifecycleStatus,
+    );
     const stamp = new Date().toISOString().slice(0, 10);
-    const filename = `easymatch-biodata-${filters.gender}-${stamp}.csv`;
+    const filename = `easymatch-biodata-${filters.gender}-${lifecycleStatus}-${stamp}.csv`;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('X-Export-Row-Count', String(rowCount));
