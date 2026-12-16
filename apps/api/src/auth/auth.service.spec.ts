@@ -185,16 +185,17 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('blocks new email OTP when request country is unknown', async () => {
+  it('allows new email OTP when request country is unknown after abroad attestation', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
 
-    await expect(
-      service.sendEmailOtp('local@example.com', {
-        purpose: 'member',
-        outsideBangladeshConfirmed: true,
-        request: { headers: {} } as never,
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    const result = await service.sendEmailOtp('nrb@example.com', {
+      purpose: 'member',
+      outsideBangladeshConfirmed: true,
+      request: { headers: {} } as never,
+    });
+
+    expect(result.email).toBe('nrb@example.com');
+    expect(emailService.sendOrThrow).toHaveBeenCalled();
   });
 
   it('allows existing email members to request OTP from Bangladesh without attestation', async () => {

@@ -49,7 +49,7 @@ import { AuthUserCacheService } from './auth-user-cache.service';
 import { MemberCacheWarmupService } from '../discovery/member-cache-warmup.service';
 import { PushNotificationService } from '../push/push-notification.service';
 import { EmailService } from '../staff/email.service';
-import { isEmailRegistrationCountryAllowed } from './request-country';
+import { isBangladeshRequest } from './request-country';
 import type { Request } from 'express';
 
 const OTP_KEY_PREFIX = 'otp:';
@@ -1642,14 +1642,10 @@ export class AuthService {
       throw new BadRequestException(EMAIL_OTP_BD_BLOCK_MESSAGE);
     }
 
-    const allowUnknownCountry = isTruthyEnv(
-      readEnv(this.config, 'EMAIL_OTP_ALLOW_UNKNOWN_COUNTRY'),
-    );
-    if (
-      !isEmailRegistrationCountryAllowed(request, {
-        allowUnknownCountry,
-      })
-    ) {
+    // Hard-block only when edge geo says BD. Railway (without Cloudflare) has
+    // no country header — once the member attested they are abroad, unknown
+    // geo must be allowed or live email registration always fails.
+    if (request && isBangladeshRequest(request)) {
       throw new BadRequestException(EMAIL_OTP_BD_BLOCK_MESSAGE);
     }
   }
