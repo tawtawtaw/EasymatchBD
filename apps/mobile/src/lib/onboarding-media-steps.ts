@@ -23,7 +23,7 @@ export function getOnboardingMediaStep(media: ProfileMedia): OnboardingMediaStep
 
   if (!primary) return "primary";
   if (!nidFront) return "nidFront";
-  if (!nidBack) return "nidBack";
+  if (media.identityDocumentKind !== "passport" && !nidBack) return "nidBack";
   if (
     media.profileBiodataReviewStatus === "pending" ||
     media.profileBiodataReviewStatus === "approved"

@@ -38,8 +38,10 @@ const SECTION_REQUIRED_KEYS: Record<BiodataFlowScreen, readonly string[]> = {
     "primaryPhoto",
     "nidFront",
     "nidBack",
+    "passportCopy",
     "creatorNidFront",
     "creatorNidBack",
+    "foreignPhone",
   ],
   ProfileSetup: [],
 };

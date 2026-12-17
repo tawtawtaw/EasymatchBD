@@ -281,6 +281,19 @@ const authLogin = {
     subtitle: "Verified matrimonial matches for Bangladeshi families.",
     title: "Sign in with mobile",
     hint: "We will send a one-time code to your Bangladesh mobile number.",
+    channelMobile: "Bangladesh mobile",
+    channelEmail: "Email (abroad)",
+    emailTitle: "Sign in with email",
+    emailHint:
+      "Living abroad? Register or sign in with email. We will send a one-time code to your inbox (Bangladesh SMS cannot be delivered overseas).",
+    emailExistingHint:
+      "Existing email members: leave the box unchecked and tap Send OTP — it works from Bangladesh too. New registration only: check the box below (you must be outside Bangladesh).",
+    outsideBdConfirm:
+      "New account only — I confirm I am currently outside Bangladesh.",
+    emailLabel: "Email",
+    emailPlaceholder: "you@example.com",
+    emailRequired: "Enter your email address",
+    emailInvalid: "Enter a valid email address",
     mobileLabel: "Mobile number",
     sendOtp: "Send OTP",
     phoneRequired: "Enter your mobile number",
@@ -292,6 +305,19 @@ const authLogin = {
     subtitle: "বাংলাদেশি পরিবারের জন্য যাচাইকৃত matrimonial ম্যাচ।",
     title: "মোবাইল দিয়ে সাইন ইন",
     hint: "আপনার বাংলাদেশি মোবাইল নম্বরে এককালীন কোড পাঠানো হবে।",
+    channelMobile: "বাংলাদেশি মোবাইল",
+    channelEmail: "ইমেইল (বিদেশ)",
+    emailTitle: "ইমেইল দিয়ে সাইন ইন",
+    emailHint:
+      "বিদেশে আছেন? ইমেইল দিয়ে নিবন্ধন বা সাইন ইন করুন। ইনবক্সে এককালীন কোড পাঠানো হবে (বাংলাদেশি SMS বিদেশে যায় না)।",
+    emailExistingHint:
+      "আগে থেকে ইমেইল অ্যাকাউন্ট থাকলে বক্সে টিক না দিয়েই OTP পাঠান চাপুন — বাংলাদেশ থেকেও কাজ করবে। শুধু নতুন নিবন্ধনের জন্য নিচের বক্সে টিক দিন (তখন বাংলাদেশের বাইরে থাকতে হবে)।",
+    outsideBdConfirm:
+      "শুধু নতুন অ্যাকাউন্টের জন্য — আমি নিশ্চিত করছি যে আমি এখন বাংলাদেশের বাইরে আছি।",
+    emailLabel: "ইমেইল",
+    emailPlaceholder: "you@example.com",
+    emailRequired: "ইমেইল লিখুন",
+    emailInvalid: "সঠিক ইমেইল লিখুন",
     mobileLabel: "মোবাইল নম্বর",
     sendOtp: "OTP পাঠান",
     phoneRequired: "মোবাইল নম্বর লিখুন",
@@ -303,8 +329,10 @@ const authLogin = {
 const authVerify = {
   en: {
     back: "← Change number",
+    backEmail: "← Change email",
     title: "Enter verification code",
     hint: "Code sent to {phone}. On Android, tap Allow if asked to read the SMS.",
+    hintEmail: "Code sent to {email}.",
     devOtp: "Dev OTP",
     rememberDevice: "Remember this device",
     verify: "Verify & sign in",
@@ -313,8 +341,10 @@ const authVerify = {
   },
   bn: {
     back: "← নম্বর পরিবর্তন",
+    backEmail: "← ইমেইল পরিবর্তন",
     title: "যাচাইকরণ কোড লিখুন",
     hint: "কোড পাঠানো হয়েছে {phone}। অ্যান্ড্রয়েডে SMS পড়তে Allow চাপুন।",
+    hintEmail: "কোড পাঠানো হয়েছে {email}।",
     devOtp: "Dev OTP",
     rememberDevice: "এই ডিভাইস মনে রাখুন",
     verify: "যাচাই করে সাইন ইন",
@@ -681,6 +711,8 @@ const profileHome = {
     signedInAs: "Signed in as",
     fallbackName: "Member",
     yourProfileId: "Your profile ID",
+    loginEmail: "Email",
+    loginPhone: "Mobile",
     plan: "Plan",
     verified: "Verified",
     yes: "Yes",
@@ -712,6 +744,8 @@ const profileHome = {
     signedInAs: "সাইন ইন",
     fallbackName: "সদস্য",
     yourProfileId: "আপনার প্রোফাইল আইডি",
+    loginEmail: "ইমেইল",
+    loginPhone: "মোবাইল",
     plan: "প্ল্যান",
     verified: "যাচাই",
     yes: "হ্যাঁ",
@@ -1097,6 +1131,36 @@ const profileMedia = {
     submitForReview: "Submit for verification",
     submitExtraPhotos: "Submit extra photos for review",
     packageIncompleteHint: "Upload a passport photo and both sides of the required NID before submitting.",
+    foreignPhoneTitle: "Contact mobile (abroad / return home)",
+    foreignPhoneHint:
+      "Add a mobile staff can call or WhatsApp. Use your overseas number while abroad, or a Bangladesh (+880) number after you return home. Email sign-in always works; a saved Bangladesh number also lets you sign in with mobile OTP.",
+    foreignPhone: "Contact mobile number",
+    foreignPhonePlaceholder: "+447… or +8801…",
+    foreignPhoneSave: "Save for review",
+    foreignPhoneSaving: "Saving…",
+    foreignPhoneSaved:
+      "Contact mobile saved for staff review. No further submit is needed for the phone — an officer will review it.",
+    foreignPhoneRequiredForSubmit:
+      "Add and save a contact mobile number before you can submit for verification. Staff will call or WhatsApp to confirm it.",
+    foreignPhoneAwaitingReview:
+      "Your contact mobile is pending staff review. You do not need to submit again for the phone.",
+    foreignPhoneChangeHint:
+      "Changing this number needs staff re-approval and temporarily pauses full verification.",
+    foreignPhoneSaveError: "Could not save the contact mobile number",
+    identityKindTitle: "Identity document",
+    identityKindHint:
+      "Abroad members only: upload a Bangladesh NID (front and back) or a passport copy. Local Bangladesh members always use NID.",
+    identityKindNid: "Bangladesh NID",
+    identityKindPassport: "Passport copy",
+    identityKindSaved: "Identity document type updated.",
+    identityKindSaveError: "Could not update the identity document type",
+    passportTitle: "Passport copy",
+    passportHint:
+      "Upload a clear copy of your passport biodata page. Only verification officers can view it.",
+    passportCopy: "Passport copy",
+    creatorPassportHint: "Upload a clear copy of the profile creator's passport biodata page.",
+    passportPackageIncomplete:
+      "Upload a passport-size photo and a passport copy before submitting.",
     biodataIncompleteSubmit:
       "Complete personal, family, marital, and partner preference sections before submitting for verification.",
     biodataIncompleteIntro: "Complete these required items before submitting for verification:",
@@ -1243,6 +1307,36 @@ const profileMedia = {
     submitForReview: "যাচাইয়ের জন্য জমা দিন",
     submitExtraPhotos: "অতিরিক্ত ছবি পর্যালোচনার জন্য জমা দিন",
     packageIncompleteHint: "জমা দেওয়ার আগে পাসপোর্ট ছবি ও প্রয়োজনীয় এনআইডির উভয় পাশ আপলোড করুন।",
+    foreignPhoneTitle: "যোগাযোগ মোবাইল (প্রবাস / দেশে ফেরা)",
+    foreignPhoneHint:
+      "স্টাফ যেন কল বা WhatsApp করতে পারে, এমন মোবাইল নম্বর দিন। বিদেশে থাকলে বিদেশি নম্বর ব্যবহার করুন; দেশে ফিরলে বাংলাদেশি (+৮৮০) নম্বর দিতে পারেন। ইমেইল দিয়ে সাইন ইন সবসময় কাজ করবে। বাংলাদেশি নম্বর সেভ থাকলে মোবাইল OTP দিয়েও সাইন ইন করা যাবে।",
+    foreignPhone: "যোগাযোগ মোবাইল নম্বর",
+    foreignPhonePlaceholder: "+447… or +8801…",
+    foreignPhoneSave: "রিভিউয়ের জন্য সেভ",
+    foreignPhoneSaving: "সেভ হচ্ছে…",
+    foreignPhoneSaved:
+      "যোগাযোগ মোবাইল স্টাফ রিভিউয়ের জন্য সেভ হয়েছে। ফোনের জন্য আর আলাদা জমা দিতে হবে না — কর্মকর্তা পর্যালোচনা করবেন।",
+    foreignPhoneRequiredForSubmit:
+      "যাচাইয়ের জন্য জমা দেওয়ার আগে একটি যোগাযোগ মোবাইল নম্বর যোগ করে সেভ করুন। স্টাফ কল বা WhatsApp দিয়ে নিশ্চিত করবেন।",
+    foreignPhoneAwaitingReview:
+      "আপনার যোগাযোগ মোবাইল স্টাফ রিভিউয়ের অপেক্ষায়। ফোনের জন্য আবার জমা দেওয়ার দরকার নেই।",
+    foreignPhoneChangeHint:
+      "নম্বর পরিবর্তন করলে স্টাফের পুনরায় অনুমোদন লাগবে এবং সম্পূর্ণ যাচাইকরণ সাময়িকভাবে স্থগিত হবে।",
+    foreignPhoneSaveError: "যোগাযোগ মোবাইল সেভ করা যায়নি",
+    identityKindTitle: "পরিচয় নথি",
+    identityKindHint:
+      "শুধু প্রবাসী সদস্য: বাংলাদেশি এনআইডি (সামনে-পিছনে) অথবা পাসপোর্ট কপি আপলোড করতে পারেন। দেশের সদস্যরা সবসময় এনআইডি ব্যবহার করেন।",
+    identityKindNid: "বাংলাদেশি এনআইডি",
+    identityKindPassport: "পাসপোর্ট কপি",
+    identityKindSaved: "পরিচয় নথির ধরন আপডেট হয়েছে।",
+    identityKindSaveError: "পরিচয় নথির ধরন আপডেট করা যায়নি",
+    passportTitle: "পাসপোর্ট কপি",
+    passportHint:
+      "পাসপোর্টের বায়োডাটা পেজের স্পষ্ট কপি আপলোড করুন। শুধুমাত্র যাচাইকরণ কর্মকর্তারা দেখতে পারবেন।",
+    passportCopy: "পাসপোর্ট কপি",
+    creatorPassportHint: "প্রোফাইল তৈরিকারীর পাসপোর্ট বায়োডাটা পেজের স্পষ্ট কপি আপলোড করুন।",
+    passportPackageIncomplete:
+      "জমা দেওয়ার আগে পাসপোর্ট সাইজ ছবি ও পাসপোর্ট কপি আপলোড করুন।",
     biodataIncompleteSubmit:
       "যাচাইয়ের জন্য জমা দেওয়ার আগে ব্যক্তিগত, পারিবারিক, বৈবাহিক ও পছন্দের সব তথ্য পূরণ করুন।",
     biodataIncompleteIntro: "যাচাইয়ের জন্য জমা দেওয়ার আগে এই প্রয়োজনীয় তথ্যগুলো পূরণ করুন:",

@@ -179,8 +179,15 @@ export default function ProfileScreen({ navigation }: ProfileHomeScreenProps) {
             {copy.yourProfileId}: {memberProfile.profileCode}
           </Text>
         ) : null}
-        {memberProfile?.fullName?.trim() && user?.phone ? (
-          <Text style={styles.meta}>{user.phone}</Text>
+        {user?.email ? (
+          <Text style={styles.meta}>
+            {copy.loginEmail}: {user.email}
+          </Text>
+        ) : null}
+        {user?.phone && (memberProfile?.fullName?.trim() || user.email) ? (
+          <Text style={styles.meta}>
+            {copy.loginPhone}: {user.phone}
+          </Text>
         ) : null}
         <Text style={styles.meta}>
           {copy.plan}: {planLabel}

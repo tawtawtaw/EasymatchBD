@@ -3,10 +3,17 @@ import { clearAuthImageHeadersCache } from "../lib/auth-image-headers";
 import { deleteSecure, readSecure, writeSecure } from "../lib/secure-storage";
 import {
   AUTH_TOKEN_KEY,
+  DEVICE_EMAIL_KEY,
   DEVICE_PHONE_KEY,
   DEVICE_TOKEN_KEY,
   PUSH_TOKEN_KEY,
 } from "../constants/storage-keys";
+
+export type StoredDeviceSession = {
+  deviceToken: string;
+  phone: string | null;
+  email: string | null;
+};
 
 let memoryAccessToken: string | null | undefined;
 
@@ -30,19 +37,26 @@ export const sessionStorage = {
     await deleteSecure(AUTH_TOKEN_KEY);
   },
 
-  async getDeviceSession(): Promise<{ deviceToken: string; phone: string } | null> {
-    const [deviceToken, phone] = await Promise.all([
+  async getDeviceSession(): Promise<StoredDeviceSession | null> {
+    const [deviceToken, phone, email] = await Promise.all([
       readSecure(DEVICE_TOKEN_KEY),
       readSecure(DEVICE_PHONE_KEY),
+      readSecure(DEVICE_EMAIL_KEY),
     ]);
-    if (!deviceToken || !phone) return null;
-    return { deviceToken, phone };
+    if (!deviceToken || (!phone && !email)) return null;
+    return { deviceToken, phone, email };
   },
 
-  async setDeviceSession(deviceToken: string, phone: string): Promise<void> {
+  async setDeviceSession(
+    deviceToken: string,
+    identity: { phone?: string | null; email?: string | null },
+  ): Promise<void> {
+    const phone = identity.phone?.trim() || null;
+    const email = identity.email?.trim() || null;
     await Promise.all([
       writeSecure(DEVICE_TOKEN_KEY, deviceToken),
-      writeSecure(DEVICE_PHONE_KEY, phone),
+      phone ? writeSecure(DEVICE_PHONE_KEY, phone) : deleteSecure(DEVICE_PHONE_KEY),
+      email ? writeSecure(DEVICE_EMAIL_KEY, email) : deleteSecure(DEVICE_EMAIL_KEY),
     ]);
   },
 
@@ -50,6 +64,7 @@ export const sessionStorage = {
     await Promise.all([
       deleteSecure(DEVICE_TOKEN_KEY),
       deleteSecure(DEVICE_PHONE_KEY),
+      deleteSecure(DEVICE_EMAIL_KEY),
     ]);
   },
 
@@ -68,6 +83,7 @@ export const sessionStorage = {
       deleteSecure(AUTH_TOKEN_KEY),
       deleteSecure(DEVICE_TOKEN_KEY),
       deleteSecure(DEVICE_PHONE_KEY),
+      deleteSecure(DEVICE_EMAIL_KEY),
     ]);
   },
 };

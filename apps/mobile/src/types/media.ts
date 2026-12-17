@@ -69,10 +69,15 @@ export type ProfileMedia = {
   nidVerifiedAt: string | null;
   creatorNidVerifiedAt: string | null;
   profileBiodataReviewStatus: MediaReviewStatus | null;
+  identityDocumentKind?: "nid" | "passport";
+  allowsPassportIdentity?: boolean;
   photos: ProfilePhoto[];
   nidDocuments: NidDocument[];
   nidStatus: NidStatus;
   creatorNidStatus: NidStatus | null;
+  requiresForeignPhone?: boolean;
+  contactPhone?: string | null;
+  phoneReviewStatus?: MediaReviewStatus | null;
   verificationFeedback?: VerificationFeedback;
 };
 

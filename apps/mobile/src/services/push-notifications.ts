@@ -132,7 +132,7 @@ async function registerPushTokenWithSession(token: string) {
   }
 
   const device = await sessionStorage.getDeviceSession();
-  if (!device) {
+  if (!device?.phone) {
     return false;
   }
 

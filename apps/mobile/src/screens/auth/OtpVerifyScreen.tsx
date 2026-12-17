@@ -20,13 +20,15 @@ import {
 } from "../../lib/android-sms-otp";
 import { getApiErrorMessage } from "../../lib/api-error";
 import type { OtpVerifyScreenProps } from "../../navigation/types";
-import { verifyOtp } from "../../services/auth";
+import { verifyEmailOtp, verifyOtp } from "../../services/auth";
 import { useAuthStore } from "../../store/authStore";
 import { useLocaleStore } from "../../store/localeStore";
 import { colors } from "../../theme/colors";
 
 export default function OtpVerifyScreen({ navigation, route }: OtpVerifyScreenProps) {
-  const { phone, devOtp } = route.params;
+  const { phone, email, devOtp } = route.params;
+  const destination = email ?? phone ?? "";
+  const isEmail = Boolean(email);
   const locale = useLocaleStore((s) => s.locale);
   const copy = tAuthVerify(locale);
   const setFromAuthResponse = useAuthStore((s) => s.setFromAuthResponse);
@@ -36,6 +38,7 @@ export default function OtpVerifyScreen({ navigation, route }: OtpVerifyScreenPr
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isEmail) return;
     void startAndroidSmsOtpCapture();
     const unsubscribe = subscribeAndroidSmsOtp((otp) => {
       setCode(otp);
@@ -45,7 +48,7 @@ export default function OtpVerifyScreen({ navigation, route }: OtpVerifyScreenPr
       unsubscribe();
       stopAndroidSmsOtpCapture();
     };
-  }, []);
+  }, [isEmail]);
 
   async function handleVerify() {
     if (code.trim().length !== 6) {
@@ -56,7 +59,9 @@ export default function OtpVerifyScreen({ navigation, route }: OtpVerifyScreenPr
     setLoading(true);
     setError(null);
     try {
-      const result = await verifyOtp(phone, code.trim(), rememberDevice);
+      const result = isEmail
+        ? await verifyEmailOtp(email!, code.trim(), rememberDevice)
+        : await verifyOtp(phone!, code.trim(), rememberDevice);
       await setFromAuthResponse(result.user);
     } catch (err) {
       setError(getApiErrorMessage(err, copy.verifyError));
@@ -74,14 +79,18 @@ export default function OtpVerifyScreen({ navigation, route }: OtpVerifyScreenPr
         <LanguageToggle compact />
 
         <Pressable onPress={() => navigation.goBack()} style={styles.back}>
-          <Text style={styles.backText}>{copy.back}</Text>
+          <Text style={styles.backText}>{isEmail ? copy.backEmail : copy.back}</Text>
         </Pressable>
 
         <AuthScreenHeader logoWidth={220} />
 
         <View style={styles.card}>
           <Text style={styles.title}>{copy.title}</Text>
-          <Text style={styles.hint}>{copy.hint.replace("{phone}", phone)}</Text>
+          <Text style={styles.hint}>
+            {isEmail
+              ? copy.hintEmail.replace("{email}", destination)
+              : copy.hint.replace("{phone}", destination)}
+          </Text>
 
           {devOtp ? (
             <View style={styles.devBox}>

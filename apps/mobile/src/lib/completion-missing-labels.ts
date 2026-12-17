@@ -27,6 +27,8 @@ const labels: Record<AppLocale, Record<string, string>> = {
     nidBack: "NID back side (Photos & verification)",
     creatorNidFront: "Your NID front side (Photos & verification)",
     creatorNidBack: "Your NID back side (Photos & verification)",
+    foreignPhone: "Contact mobile number (Photos & verification)",
+    passportCopy: "Passport copy (Photos & verification)",
   },
   bn: {
     gender: "লিঙ্গ (ব্যক্তিগত)",
@@ -54,6 +56,8 @@ const labels: Record<AppLocale, Record<string, string>> = {
     nidBack: "এনআইডি পেছনের দিক (ছবি ও যাচাই)",
     creatorNidFront: "আপনার এনআইডি সামনের দিক (ছবি ও যাচাই)",
     creatorNidBack: "আপনার এনআইডি পেছনের দিক (ছবি ও যাচাই)",
+    foreignPhone: "যোগাযোগ মোবাইল নম্বর (ছবি ও যাচাই)",
+    passportCopy: "পাসপোর্ট কপি (ছবি ও যাচাই)",
   },
 };
 

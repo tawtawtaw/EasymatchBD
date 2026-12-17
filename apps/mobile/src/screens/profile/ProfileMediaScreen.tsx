@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import {
@@ -55,6 +56,8 @@ import {
   dismissVerificationAlerts,
   getProfileMedia,
   nidFileUrl,
+  setContactPhone,
+  setIdentityDocumentKind,
   profilePhotoUrl,
   setPrimaryPhoto,
   submitForVerification,
@@ -187,6 +190,9 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [submittedAck, setSubmittedAck] = useState(false);
+  const [contactPhoneDraft, setContactPhoneDraft] = useState("");
+  const [savingPhone, setSavingPhone] = useState(false);
+  const [savingIdentityKind, setSavingIdentityKind] = useState(false);
   const [previewUris, setPreviewUris] = useState<Record<string, string>>({});
   const [optimisticPreviews, setOptimisticPreviews] = useState<{
     primary?: string;
@@ -240,6 +246,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       const next = await getProfileMedia({ forceFresh: true });
       if (generation !== loadGeneration.current) return;
       setMedia((current) => applyIncomingMedia(current, next, removedPhotoIds.current));
+      setContactPhoneDraft(next.contactPhone ?? "");
     } catch (err) {
       if (generation !== loadGeneration.current) return;
       setError(getApiErrorMessage(err, copy.loadError));
@@ -257,6 +264,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       const next = await getProfileMedia({ forceFresh: true });
       if (generation !== loadGeneration.current) return;
       setMedia((current) => applyIncomingMedia(current, next, removedPhotoIds.current));
+      setContactPhoneDraft(next.contactPhone ?? "");
     } catch (err) {
       if (generation !== loadGeneration.current) return;
       setError(getApiErrorMessage(err, copy.loadError));
@@ -600,6 +608,37 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
     }
   }
 
+  async function handleIdentityKindChange(kind: "nid" | "passport") {
+    if (!media || (media.identityDocumentKind ?? "nid") === kind) return;
+    setSavingIdentityKind(true);
+    setError(null);
+    try {
+      await setIdentityDocumentKind(kind);
+      await reloadAfterMutation();
+      setMessage(copy.identityKindSaved);
+    } catch (err) {
+      setError(getApiErrorMessage(err, copy.identityKindSaveError));
+    } finally {
+      setSavingIdentityKind(false);
+    }
+  }
+
+  async function handleSaveContactPhone() {
+    const phone = contactPhoneDraft.trim();
+    if (!phone) return;
+    setSavingPhone(true);
+    setError(null);
+    try {
+      await setContactPhone(phone);
+      await reloadAfterMutation();
+      setMessage(copy.foreignPhoneSaved);
+    } catch (err) {
+      setError(getApiErrorMessage(err, copy.foreignPhoneSaveError));
+    } finally {
+      setSavingPhone(false);
+    }
+  }
+
   async function handleSubmitVerification() {
     if (!media) return;
     if (!biodataComplete) {
@@ -707,6 +746,20 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   );
   const onboardingStep = isOnboardingSetup ? getOnboardingMediaStep(media) : null;
   const submitState = computeVerificationSubmitState(media, { biodataComplete });
+  const isPassport = media.identityDocumentKind === "passport";
+  const canChoosePassport =
+    Boolean(media.allowsPassportIdentity) &&
+    !media.nidVerifiedAt &&
+    !media.creatorNidVerifiedAt;
+  const foreignPhoneBlocking =
+    Boolean(media.requiresForeignPhone) &&
+    (!media.contactPhone || media.phoneReviewStatus === "rejected");
+  const foreignPhoneRejectionMessage =
+    media.phoneReviewStatus === "rejected"
+      ? media.verificationFeedback?.alerts.find(
+          (alert) => alert.alertType === "phone_rejected" && alert.officerMessage?.trim(),
+        )?.officerMessage ?? null
+      : null;
   const awaitingOfficer = isVerificationAwaitingOfficer(media);
   const awaitingReview =
     (awaitingOfficer ||
@@ -949,6 +1002,37 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         />
       ) : null}
 
+      {canChoosePassport ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>{copy.identityKindTitle}</Text>
+          <Text style={styles.phoneHint}>{copy.identityKindHint}</Text>
+          <View style={styles.channelRow}>
+            <Pressable
+              style={[styles.channelButton, !isPassport && styles.channelButtonActive]}
+              onPress={() => void handleIdentityKindChange("nid")}
+              disabled={busy || savingIdentityKind}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !isPassport }}
+            >
+              <Text style={[styles.channelText, !isPassport && styles.channelTextActive]}>
+                {copy.identityKindNid}
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.channelButton, isPassport && styles.channelButtonActive]}
+              onPress={() => void handleIdentityKindChange("passport")}
+              disabled={busy || savingIdentityKind}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isPassport }}
+            >
+              <Text style={[styles.channelText, isPassport && styles.channelTextActive]}>
+                {copy.identityKindPassport}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       <View
         style={[
           styles.card,
@@ -957,14 +1041,28 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         ]}
       >
         <Text style={styles.sectionTitle}>
-          {(onBehalf ? creatorNidFront && creatorNidBack : requiredNidFront && requiredNidBack)
+          {(isPassport
+            ? Boolean(onBehalf ? creatorNidFront : requiredNidFront)
+            : Boolean(
+                onBehalf
+                  ? creatorNidFront && creatorNidBack
+                  : requiredNidFront && requiredNidBack,
+              ))
             ? "✓ "
             : ""}
-          {onBehalf ? copy.creatorNidTitle : copy.nidDocuments}
+          {isPassport
+            ? copy.passportTitle
+            : onBehalf
+              ? copy.creatorNidTitle
+              : copy.nidDocuments}
         </Text>
-        {onBehalf ? <Text style={styles.hint}>{copy.creatorNidHint}</Text> : null}
+        {onBehalf ? (
+          <Text style={styles.hint}>
+            {isPassport ? copy.creatorPassportHint : copy.creatorNidHint}
+          </Text>
+        ) : null}
         <NidRow
-          label={`${(onBehalf ? creatorNidFront : requiredNidFront) ? "✓ " : ""}${copy.nidFront}`}
+          label={`${(onBehalf ? creatorNidFront : requiredNidFront) ? "✓ " : ""}${isPassport ? copy.passportCopy : copy.nidFront}`}
           status={onBehalf ? creatorNidFront?.status : requiredNidFront?.status}
           statusLabel={reviewItemLabel(
             onBehalf ? creatorNidFront?.status : requiredNidFront?.status,
@@ -976,11 +1074,19 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
           previewUri={previewUris[`nid-${requiredSubject}-front`]}
           pdfLabel={copy.pdfUploaded}
           loadingLabel={copy.loadingPhoto}
-          hint={onboardingStep === "nidFront" ? copy.onboardingStepNidFrontHint : undefined}
+          hint={
+            onboardingStep === "nidFront"
+              ? isPassport
+                ? copy.passportHint
+                : copy.onboardingStepNidFrontHint
+              : undefined
+          }
           takePhotoLabel={
             (onBehalf ? creatorNidFront : requiredNidFront)
               ? copy.retakePhoto
-              : copy.takeNidPhoto
+              : isPassport
+                ? copy.takePhoto
+                : copy.takeNidPhoto
           }
           chooseGalleryLabel={copy.chooseFromGallery}
           chooseFileLabel={copy.chooseFile}
@@ -990,6 +1096,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
           busy={busy}
           emphasizeCamera={onboardingStep === "nidFront"}
         />
+        {!isPassport ? (
         <NidRow
           label={`${(onBehalf ? creatorNidBack : requiredNidBack) ? "✓ " : ""}${copy.nidBack}`}
           status={onBehalf ? creatorNidBack?.status : requiredNidBack?.status}
@@ -1017,7 +1124,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
           busy={busy}
           emphasizeCamera={onboardingStep === "nidBack"}
         />
-        {!onBehalf ? <Text style={styles.hint}>{copy.nidHint}</Text> : null}
+        ) : null}
+        {!onBehalf ? (
+          <Text style={styles.hint}>{isPassport ? copy.passportHint : copy.nidHint}</Text>
+        ) : null}
       </View>
 
       {onBehalf ? (
@@ -1041,6 +1151,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
             onChooseFile={() => void handleNidFromFile("front", "member")}
             busy={busy}
           />
+          {!isPassport ? (
           <NidRow
             label={`${memberNidBack ? "✓ " : ""}${copy.nidBack}`}
             status={memberNidBack?.status}
@@ -1058,6 +1169,56 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
             onChooseFile={() => void handleNidFromFile("back", "member")}
             busy={busy}
           />
+          ) : null}
+        </View>
+      ) : null}
+
+      {media.requiresForeignPhone ? (
+        <View style={[styles.card, foreignPhoneBlocking && styles.phoneCardBlocking]}>
+          <Text style={styles.sectionTitle}>{copy.foreignPhoneTitle}</Text>
+          <Text style={styles.phoneHint}>{copy.foreignPhoneHint}</Text>
+          {foreignPhoneBlocking ? (
+            <Text style={styles.stepHint}>{copy.foreignPhoneRequiredForSubmit}</Text>
+          ) : null}
+          {submitState.awaitingForeignPhoneReview ? (
+            <Text style={styles.stepHint}>{copy.foreignPhoneAwaitingReview}</Text>
+          ) : null}
+          {media.phoneReviewStatus === "approved" ? (
+            <Text style={styles.phoneHint}>{copy.foreignPhoneChangeHint}</Text>
+          ) : null}
+          {media.phoneReviewStatus ? (
+            <Text style={styles.meta}>
+              {copy.summaryStatus[media.phoneReviewStatus]}
+            </Text>
+          ) : null}
+          {foreignPhoneRejectionMessage ? (
+            <View style={styles.rejectionBox}>
+              <Text style={styles.rejectionLabel}>{copy.officerFeedbackLabel}</Text>
+              <Text style={styles.rejectionText}>{foreignPhoneRejectionMessage}</Text>
+            </View>
+          ) : null}
+          <Text style={styles.phoneLabel}>{copy.foreignPhone}</Text>
+          <TextInput
+            value={contactPhoneDraft}
+            onChangeText={setContactPhoneDraft}
+            placeholder={copy.foreignPhonePlaceholder}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            style={styles.phoneInput}
+            editable={!savingPhone && !busy}
+          />
+          <Pressable
+            style={[
+              styles.submitButton,
+              (savingPhone || busy || !contactPhoneDraft.trim()) && styles.disabled,
+            ]}
+            onPress={() => void handleSaveContactPhone()}
+            disabled={savingPhone || busy || !contactPhoneDraft.trim()}
+          >
+            <Text style={styles.submitText}>
+              {savingPhone ? copy.foreignPhoneSaving : copy.foreignPhoneSave}
+            </Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -1095,7 +1256,13 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
           <Text style={styles.stepHint}>{copy.onboardingStepSubmitHint}</Text>
         ) : null}
         {!submitState.packageComplete && !awaitingOfficer ? (
-          <Text style={styles.hint}>{copy.packageIncompleteHint}</Text>
+          <Text style={styles.hint}>
+            {foreignPhoneBlocking
+              ? copy.foreignPhoneRequiredForSubmit
+              : isPassport
+                ? copy.passportPackageIncomplete
+                : copy.packageIncompleteHint}
+          </Text>
         ) : null}
         {submitState.packageComplete && !biodataComplete && !awaitingOfficer ? (
           <Text style={styles.hint}>{biodataIncompleteDetail}</Text>
@@ -1336,6 +1503,82 @@ const styles = StyleSheet.create({
   cardHighlight: {
     borderColor: colors.rose800,
     borderWidth: 2,
+  },
+  channelRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 8,
+  },
+  channelButton: {
+    flex: 1,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.rose50,
+    borderWidth: 1.5,
+    borderColor: colors.rose200,
+  },
+  channelButtonActive: {
+    backgroundColor: colors.rose800,
+    borderColor: colors.rose800,
+  },
+  channelText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: colors.rose800,
+    textAlign: "center",
+  },
+  channelTextActive: {
+    color: colors.white,
+  },
+  phoneCardBlocking: {
+    borderColor: "#fcd34d",
+    backgroundColor: "#fffbeb",
+  },
+  phoneHint: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: colors.zinc700,
+    marginBottom: 8,
+  },
+  phoneLabel: {
+    marginTop: 8,
+    marginBottom: 6,
+    fontSize: 13,
+    fontWeight: "600",
+    color: colors.zinc800,
+  },
+  phoneInput: {
+    borderWidth: 1,
+    borderColor: "#d4d4d8",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: colors.zinc900,
+    backgroundColor: colors.white,
+  },
+  rejectionBox: {
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: "#fecaca",
+    backgroundColor: "#fff",
+    borderRadius: 8,
+    padding: 10,
+  },
+  rejectionLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#7f1d1d",
+    textTransform: "uppercase",
+  },
+  rejectionText: {
+    marginTop: 4,
+    fontSize: 13,
+    lineHeight: 18,
+    color: "#450a0a",
   },
   sectionTitle: {
     fontSize: 16,

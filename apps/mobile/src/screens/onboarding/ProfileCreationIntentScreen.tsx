@@ -10,8 +10,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppLogo } from "../../components/AppLogo";
 import {
+  MEMBER_PROFILE_CREATION_MODES,
   ON_BEHALF_RELATIONS,
-  PROFILE_CREATION_MODES,
   type OnBehalfRelation,
   type ProfileCreationMode,
 } from "@easymatch/shared";
@@ -112,7 +112,7 @@ export default function ProfileCreationIntentScreen() {
         <Text style={styles.subtitle}>{copy.subtitle}</Text>
 
         <View style={styles.modeGrid}>
-          {PROFILE_CREATION_MODES.map((value) => {
+          {MEMBER_PROFILE_CREATION_MODES.map((value) => {
             const active = mode === value;
             const title = value === "self" ? copy.selfTitle : copy.onBehalfTitle;
             const description =

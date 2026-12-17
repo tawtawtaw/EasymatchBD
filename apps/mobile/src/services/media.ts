@@ -120,6 +120,31 @@ export async function deleteNidDocument(
   return result;
 }
 
+export async function setIdentityDocumentKind(kind: "nid" | "passport") {
+  const result = await apiRequest<{ identityDocumentKind: "nid" | "passport" }>(
+    "/profiles/me/identity-document-kind",
+    {
+      method: "PUT",
+      body: JSON.stringify({ kind }),
+    },
+  );
+  invalidateProfileMediaCaches();
+  return result;
+}
+
+export async function setContactPhone(phone: string) {
+  const result = await apiRequest<{
+    phone: string;
+    phoneVerifiedAt: string | null;
+    phoneReviewStatus: ProfileMedia["phoneReviewStatus"];
+  }>("/profiles/me/contact-phone", {
+    method: "PUT",
+    body: JSON.stringify({ phone }),
+  });
+  invalidateProfileMediaCaches();
+  return result;
+}
+
 export async function submitForVerification() {
   const result = await apiRequest<{
     submitted: boolean;

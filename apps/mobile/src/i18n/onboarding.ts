@@ -75,7 +75,7 @@ const creationIntent = {
       my_son: "My son",
       my_daughter: "My daughter",
       my_relative: "My relatives",
-      someone_else: "For someone else",
+      someone_else: "Someone else",
     },
   },
   bn: {

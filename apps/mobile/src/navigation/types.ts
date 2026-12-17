@@ -4,7 +4,7 @@ import type { NavigatorScreenParams } from "@react-navigation/native";
 
 export type AuthStackParamList = {
   OtpLogin: undefined;
-  OtpVerify: { phone: string; devOtp?: string };
+  OtpVerify: { phone?: string; email?: string; devOtp?: string };
 };
 
 export type DiscoveryStackParamList = {

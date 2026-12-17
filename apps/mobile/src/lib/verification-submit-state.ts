@@ -23,6 +23,7 @@ export function applyMediaCompletionOverrides(
   completionMissing: string[],
 ): string[] {
   const onBehalf = isOnBehalfProfile(media);
+  const passport = media.identityDocumentKind === "passport";
   return completionMissing.filter((key) => {
     if (key === "primaryPhoto") {
       return !media.photos.some((photo) => photo.type === "primary");
@@ -33,19 +34,30 @@ export function applyMediaCompletionOverrides(
       );
     }
     if (onBehalf && key === "creatorNidBack") {
+      if (passport) return false;
       return !media.nidDocuments.some(
         (doc) => doc.subject === "creator" && doc.side === "back",
       );
     }
     if (!onBehalf && key === "nidFront") {
+      if (passport) return false;
       return !media.nidDocuments.some(
         (doc) => doc.subject === "member" && doc.side === "front",
       );
     }
     if (!onBehalf && key === "nidBack") {
+      if (passport) return false;
       return !media.nidDocuments.some(
         (doc) => doc.subject === "member" && doc.side === "back",
       );
+    }
+    if (key === "passportCopy") {
+      return !media.nidDocuments.some(
+        (doc) => doc.subject === "member" && doc.side === "front",
+      );
+    }
+    if (key === "foreignPhone") {
+      return Boolean(media.requiresForeignPhone) && !media.contactPhone;
     }
     return true;
   });
@@ -59,10 +71,16 @@ export function isVerificationPackageComplete(media: ProfileMedia) {
     (doc) => doc.subject === requiredSubject,
   );
 
+  const phoneOk =
+    !media.requiresForeignPhone ||
+    (Boolean(media.contactPhone) && media.phoneReviewStatus !== "rejected");
+  const needsBack = media.identityDocumentKind !== "passport";
+
   return (
     hasPrimary &&
+    phoneOk &&
     requiredDocs.some((doc) => doc.side === "front") &&
-    requiredDocs.some((doc) => doc.side === "back")
+    (!needsBack || requiredDocs.some((doc) => doc.side === "back"))
   );
 }
 

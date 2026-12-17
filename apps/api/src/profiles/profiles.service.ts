@@ -83,6 +83,7 @@ const completionSelect = {
   profileCode: true,
   isVerified: true,
   creationMode: true,
+  identityDocumentKind: true,
   gender: true,
   dateOfBirth: true,
   maritalStatus: true,
@@ -113,16 +114,14 @@ const completionSelect = {
       emailVerifiedAt: true,
       phone: true,
       phoneVerifiedAt: true,
+      phoneReviewStatus: true,
     },
   },
 } satisfies Prisma.ProfileSelect;
 
 /** Completion may be computed from fuller profile payloads that omit `user`. */
 type CompletionProfileInput = Omit<CompletionProfile, 'user'> & {
-  user?: (CompletionProfile['user'] & {
-    phoneReviewStatus?: MediaReviewStatus | null;
-  }) | null;
-  identityDocumentKind?: IdentityDocumentKind | null;
+  user?: CompletionProfile['user'] | null;
 };
 
 type CompletionProfile = Prisma.ProfileGetPayload<{

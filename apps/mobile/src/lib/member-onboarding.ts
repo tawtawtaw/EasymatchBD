@@ -117,8 +117,10 @@ export function isProfileBiodataComplete(input: {
       key !== "primaryPhoto" &&
       key !== "nidFront" &&
       key !== "nidBack" &&
+      key !== "passportCopy" &&
       key !== "creatorNidFront" &&
-      key !== "creatorNidBack",
+      key !== "creatorNidBack" &&
+      key !== "foreignPhone",
   );
   return biodataGaps.length === 0 || percent >= 100;
 }

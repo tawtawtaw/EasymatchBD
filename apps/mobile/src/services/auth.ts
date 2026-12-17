@@ -1,9 +1,9 @@
-import { normalizeBangladeshPhone } from "@easymatch/shared";
+import { isValidEmail, normalizeBangladeshPhone, normalizeEmail } from "@easymatch/shared";
 import { isAuthRejection } from "../lib/api-error";
 import { isValidBangladeshPhone } from "../lib/phone";
 import { apiRequest, BOOTSTRAP_API_TIMEOUT_MS } from "./api/client";
 import { dedupeRequest, invalidateDedupeCache } from "./api/dedupe";
-import { sessionStorage } from "./session-storage";
+import { sessionStorage, type StoredDeviceSession } from "./session-storage";
 
 export type AuthUser = {
   id: string;
@@ -69,47 +69,114 @@ export async function verifyOtp(
     }),
   });
 
-  await sessionStorage.setAccessToken(result.accessToken);
-  if (result.deviceToken && result.user.phone) {
-    await sessionStorage.setDeviceSession(result.deviceToken, result.user.phone);
-  }
-
+  await persistAuthResponse(result, { phone: result.user.phone });
   return result;
 }
 
-export async function restoreDeviceSession(phone: string, deviceToken: string) {
+export async function sendEmailOtp(
+  email: string,
+  outsideBangladeshConfirmed = false,
+) {
+  return apiRequest<{
+    message: string;
+    email: string;
+    expiresInSeconds: number;
+    devOtp?: string;
+  }>("/auth/email-otp/send", {
+    method: "POST",
+    auth: false,
+    body: JSON.stringify({
+      email,
+      purpose: "member",
+      ...(outsideBangladeshConfirmed ? { outsideBangladeshConfirmed: true } : {}),
+    }),
+  });
+}
+
+export async function verifyEmailOtp(
+  email: string,
+  code: string,
+  rememberDevice = true,
+) {
+  const result = await apiRequest<AuthResponse>("/auth/email-otp/verify", {
+    method: "POST",
+    auth: false,
+    body: JSON.stringify({
+      email,
+      code,
+      purpose: "member",
+      rememberDevice,
+    }),
+  });
+
+  await persistAuthResponse(result, { email: result.user.email ?? email });
+  return result;
+}
+
+export async function restoreDeviceSession(
+  identity: { phone?: string | null; email?: string | null },
+  deviceToken: string,
+) {
+  const phone = identity.phone?.trim() || undefined;
+  const email = identity.email?.trim() || undefined;
   const result = await apiRequest<AuthResponse>("/auth/device/restore", {
     method: "POST",
     auth: false,
     timeoutMs: BOOTSTRAP_API_TIMEOUT_MS,
     body: JSON.stringify({
       phone,
+      email,
       deviceToken,
       purpose: "member",
     }),
   });
 
-  await sessionStorage.setAccessToken(result.accessToken);
-  if (result.deviceToken && result.user.phone) {
-    await sessionStorage.setDeviceSession(result.deviceToken, result.user.phone);
-  }
-
+  await persistAuthResponse(result, phone ? { phone } : { email });
   return result;
 }
 
-/** Reuses a still-valid trusted device for this number so sign-in costs no SMS. */
-export async function tryTrustedDeviceSignIn(rawPhone: string): Promise<AuthUser | null> {
-  const device = await sessionStorage.getDeviceSession();
-  if (!device) return null;
+async function persistAuthResponse(
+  result: AuthResponse,
+  identity: { phone?: string | null; email?: string | null },
+) {
+  await sessionStorage.setAccessToken(result.accessToken);
+  if (!result.deviceToken) return;
+  const phone = identity.phone?.trim() || null;
+  const email = identity.email?.trim() || null;
+  if (!phone && !email) return;
+  await sessionStorage.setDeviceSession(result.deviceToken, { phone, email });
+}
 
-  if (
-    normalizeBangladeshPhone(device.phone) !== normalizeBangladeshPhone(rawPhone)
-  ) {
-    return null;
+function deviceMatchesIdentity(
+  device: StoredDeviceSession,
+  identity: { phone?: string; email?: string },
+) {
+  if (identity.email) {
+    return (
+      !!device.email &&
+      normalizeEmail(device.email) === normalizeEmail(identity.email)
+    );
   }
+  if (!identity.phone || !device.phone) return false;
+  return (
+    normalizeBangladeshPhone(device.phone) ===
+    normalizeBangladeshPhone(identity.phone)
+  );
+}
+
+/** Reuses a still-valid trusted device so sign-in costs no SMS or email. */
+export async function tryTrustedDeviceSignIn(identity: {
+  phone?: string;
+  email?: string;
+}): Promise<AuthUser | null> {
+  const device = await sessionStorage.getDeviceSession();
+  if (!device || !deviceMatchesIdentity(device, identity)) return null;
 
   try {
-    const restored = await restoreDeviceSession(device.phone, device.deviceToken);
+    const restored = await restoreDeviceSession(
+      { phone: device.phone, email: device.email },
+      device.deviceToken,
+    );
     return restored.user;
   } catch (error) {
     if (isAuthRejection(error)) {
@@ -198,7 +265,10 @@ export async function bootstrapAuth(): Promise<
   const device = await sessionStorage.getDeviceSession();
   if (device) {
     try {
-      const restored = await restoreDeviceSession(device.phone, device.deviceToken);
+      const restored = await restoreDeviceSession(
+        { phone: device.phone, email: device.email },
+        device.deviceToken,
+      );
       const session = await getSession();
       return { status: "authenticated", user: restored.user, session };
     } catch (error) {
@@ -231,7 +301,10 @@ export async function trySilentSessionRestore(): Promise<string | null> {
   }
 
   try {
-    const restored = await restoreDeviceSession(device.phone, device.deviceToken);
+    const restored = await restoreDeviceSession(
+      { phone: device.phone, email: device.email },
+      device.deviceToken,
+    );
     return restored.accessToken;
   } catch {
     return null;
