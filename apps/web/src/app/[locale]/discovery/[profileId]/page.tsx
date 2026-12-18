@@ -350,10 +350,32 @@ export default function DiscoveryProfilePage() {
                   {t("interestSent")}
                 </span>
               ) : null}
-              {rel.status === "interest_received" ? (
-                <span className="rounded-lg bg-blue-100 px-3 py-2 text-sm text-blue-900">
-                  {t("interestReceived")}
-                </span>
+              {rel.status === "interest_received" && rel.receivedInterestId ? (
+                isPaid ? (
+                  <>
+                    <span className="rounded-lg bg-rose-100 px-3 py-2 text-sm text-rose-900">
+                      {t("interestReceived")}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={acting}
+                      onClick={() => void handleRespondIncomingInterest(true)}
+                      className="rounded-lg bg-rose-800 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-60"
+                    >
+                      {t("acceptInterest")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={acting}
+                      onClick={() => void handleRespondIncomingInterest(false)}
+                      className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-60"
+                    >
+                      {t("declineInterest")}
+                    </button>
+                  </>
+                ) : sessionReady ? (
+                  <PaidMembershipRequired feature="interest" compact />
+                ) : null
               ) : null}
               {isPaid && rel.status === "connected" ? (
                 <>
@@ -555,43 +577,10 @@ export default function DiscoveryProfilePage() {
         rel={rel}
         acting={acting}
         onSendInterest={() => void handleSendInterest()}
+        onAcceptInterest={() => void handleRespondIncomingInterest(true)}
+        onDeclineInterest={() => void handleRespondIncomingInterest(false)}
         onEnded={() => void load()}
       />
-
-      {rel.status === "interest_received" && rel.receivedInterestId ? (
-        <section className="rounded-xl border border-rose-200 bg-rose-50 p-4 shadow-sm">
-          {!isPaid && sessionReady ? (
-            <PaidMembershipRequired feature="interest" compact />
-          ) : (
-            <>
-              <h2 className="text-lg font-semibold text-zinc-900">
-                {t("interestReceived")}
-              </h2>
-              <p className="mt-2 text-sm text-zinc-700">
-                {t("incomingInterestPrompt")}
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={acting}
-                  onClick={() => void handleRespondIncomingInterest(true)}
-                  className="rounded-lg bg-rose-800 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-60"
-                >
-                  {t("acceptInterest")}
-                </button>
-                <button
-                  type="button"
-                  disabled={acting}
-                  onClick={() => void handleRespondIncomingInterest(false)}
-                  className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-60"
-                >
-                  {t("declineInterest")}
-                </button>
-              </div>
-            </>
-          )}
-        </section>
-      ) : null}
     </main>
   );
 }
