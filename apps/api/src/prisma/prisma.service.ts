@@ -6,6 +6,7 @@ import { ensureMarketingBannerSchema } from './ensure-marketing-banner-schema';
 import { ensureAndroidAppReleaseSchema } from './ensure-android-app-release-schema';
 import { ensureMembershipTariffDiscountSchema } from './ensure-membership-tariff-discount-schema';
 import { ensureStaffAssistedSchema } from './ensure-staff-assisted-schema';
+import { ensureVerificationReviewSchema } from './ensure-verification-review-schema';
 
 @Injectable()
 export class PrismaService
@@ -31,6 +32,8 @@ export class PrismaService
       await ensureConnectionEndedSchema(this, this.logger);
       // Auth/me + verification select phoneReviewStatus / identityDocumentKind.
       await ensureAbroadPhoneSchema(this, this.logger);
+      // Public browse and the officer queue select the new review columns.
+      await ensureVerificationReviewSchema(this, this.logger);
     }
   }
 
