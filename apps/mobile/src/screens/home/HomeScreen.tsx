@@ -56,7 +56,7 @@ export default function HomeScreen() {
     setError(null);
     try {
       const [data, saved] = await Promise.all([
-        getMemberHomeBootstrap(),
+        getMemberHomeBootstrap({ forceFresh: options?.refresh === true }),
         listSavedProfiles({ forceFresh: options?.refresh === true }).catch(
           () => [] as SavedProfileItem[],
         ),
@@ -72,18 +72,13 @@ export default function HomeScreen() {
         await refreshOnboarding(locale);
         return;
       }
-
-      if (!data.profile?.isVerified) {
-        navigation.navigate("Discovery", { screen: "DiscoveryList" });
-        return;
-      }
     } catch (err) {
       setError(getApiErrorMessage(err, copy.loadError));
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [copy.loadError, locale, navigation, refreshOnboarding]);
+  }, [copy.loadError, locale, refreshOnboarding]);
 
   useFocusEffect(
     useCallback(() => {

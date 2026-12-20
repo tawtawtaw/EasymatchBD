@@ -38,6 +38,8 @@ export type VerificationFeedback = {
   unreadCount: number;
   summary: VerificationSummaryItem[];
   isFullyVerified: boolean;
+  creationMode?: "self" | "on_behalf" | "staff_assisted" | null;
+  awaitingResubmit?: boolean;
 };
 
 export type ProfilePhoto = {
@@ -69,6 +71,7 @@ export type ProfileMedia = {
   nidVerifiedAt: string | null;
   creatorNidVerifiedAt: string | null;
   profileBiodataReviewStatus: MediaReviewStatus | null;
+  verificationSubmittedAt?: string | null;
   identityDocumentKind?: "nid" | "passport";
   allowsPassportIdentity?: boolean;
   photos: ProfilePhoto[];

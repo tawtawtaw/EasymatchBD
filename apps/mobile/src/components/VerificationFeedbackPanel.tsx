@@ -1,8 +1,9 @@
 import { StyleSheet, Text, View, Pressable } from "react-native";
 import type { tProfileMedia } from "../i18n/messages";
 import {
-  isActionableVerificationAlert,
+  isOnBehalfFeedback,
   rejectionMessageForSummaryItem,
+  verificationAlertLabelKey,
 } from "../lib/verification-feedback";
 import { biodataSubmittedFromSummary } from "../lib/verification-submit-state";
 import type { VerificationFeedback, VerificationSummaryItem } from "../types/media";
@@ -77,34 +78,27 @@ export function VerificationFeedbackPanel({
   copy,
   feedback,
   compact = false,
-  hideAlertHistory = false,
   onDismiss,
   dismissing = false,
 }: {
   copy: Copy;
   feedback: VerificationFeedback;
   compact?: boolean;
-  /** Hide read-only approval history on Profile / Discovery summaries. */
-  hideAlertHistory?: boolean;
   onDismiss?: () => void;
   dismissing?: boolean;
 }) {
-  const unreadAlerts = feedback.alerts.filter((alert) => {
-    if (alert.readAt) return false;
-    if (hideAlertHistory) {
-      return isActionableVerificationAlert(alert.alertType);
-    }
-    return true;
-  });
+  const onBehalf = isOnBehalfFeedback(feedback);
+  const unreadAlerts = feedback.alerts.filter((alert) => !alert.readAt);
   const itemsNeedingMemberAction = feedback.summary.filter(
     (item) => item.needsAction || item.status === "not_submitted",
   );
   const biodataSubmitted = biodataSubmittedFromSummary(feedback.summary);
-  const pendingReviewItems = biodataSubmitted
-    ? feedback.summary.filter(
-        (item) => item.status === "pending" && !item.needsAction,
-      )
-    : [];
+  const pendingReviewItems =
+    biodataSubmitted && !feedback.awaitingResubmit
+      ? feedback.summary.filter(
+          (item) => item.status === "pending" && !item.needsAction,
+        )
+      : [];
 
   return (
     <View style={styles.wrap}>
@@ -136,8 +130,18 @@ export function VerificationFeedbackPanel({
             ) : null}
           </View>
           {unreadAlerts.map((alert) => (
-            <View key={alert.id} style={styles.alertItem}>
-              <Text style={styles.alertText}>{alertMessage(copy, alert.alertType)}</Text>
+            <View
+              key={alert.id}
+              style={[
+                styles.alertItem,
+                alert.alertType.includes("approved")
+                  ? styles.alertItemApproved
+                  : styles.alertItemRejected,
+              ]}
+            >
+              <Text style={styles.alertText}>
+                {alertMessage(copy, verificationAlertLabelKey(alert, onBehalf))}
+              </Text>
               {alert.officerMessage?.trim() ? (
                 <Text style={styles.officerNote}>
                   <Text style={styles.officerLabel}>{copy.officerFeedbackLabel}: </Text>
@@ -232,9 +236,15 @@ const styles = StyleSheet.create({
     marginTop: 10,
     padding: 10,
     borderRadius: 10,
-    backgroundColor: colors.rose50,
     borderWidth: 1,
+  },
+  alertItemRejected: {
+    backgroundColor: colors.rose50,
     borderColor: colors.rose100,
+  },
+  alertItemApproved: {
+    backgroundColor: "#ecfdf5",
+    borderColor: "#86efac",
   },
   alertText: {
     fontSize: 13,

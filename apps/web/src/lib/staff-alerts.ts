@@ -52,19 +52,30 @@ export async function listStaffNotifications(token: string, limit = 20) {
   return readJsonResponse<StaffNotificationItem[]>(res);
 }
 
-export async function markStaffNotificationsRead(token: string, ids: string[]) {
-  const res = await apiFetch(`${apiUrl()}/staff/notifications/read`, {
-    method: "POST",
-    headers: authHeaders(token),
-    body: JSON.stringify({ ids }),
-  });
+async function postStaffNotificationWrite(
+  token: string,
+  path: string,
+  body?: unknown,
+) {
+  const request = () =>
+    apiFetch(`${apiUrl()}${path}`, {
+      method: "POST",
+      headers: authHeaders(token),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  let res = await request();
+  if (res.status === 404 || res.status >= 502) {
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+    res = await request();
+  }
   return readJsonResponse<{ ok: boolean; marked: number }>(res);
 }
 
+export async function markStaffNotificationsRead(token: string, ids: string[]) {
+  return postStaffNotificationWrite(token, "/staff/notifications/read", { ids });
+}
+
 export async function markAllStaffNotificationsRead(token: string) {
-  const res = await apiFetch(`${apiUrl()}/staff/notifications/read-all`, {
-    method: "POST",
-    headers: authHeaders(token),
-  });
-  return readJsonResponse<{ ok: boolean; marked: number }>(res);
+  return postStaffNotificationWrite(token, "/staff/notifications/read-all");
 }

@@ -4,13 +4,19 @@ import { useTranslations, useLocale } from "next-intl";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AdminBiodataEditForm } from "@/components/AdminBiodataEditForm";
 import { AuthenticatedBlobImage } from "@/components/AuthenticatedBlobImage";
+import { OfficerPhotoPreview } from "@/components/OfficerPhotoPreview";
 import {
   OfficerInlineRejectionNote,
   OfficerSubmissionContext,
+  officerReviewLabel,
 } from "@/components/OfficerSubmissionContext";
 import { VerificationProfileDetails } from "@/components/VerificationProfileDetails";
 import { VerificationRejectDialog } from "@/components/VerificationRejectDialog";
 import { VerificationAuditBiodataPdfButton } from "@/components/VerificationAuditBiodataPdfButton";
+import {
+  VerificationFinishReviewBar,
+  VerificationStagedDecision,
+} from "@/components/VerificationFinishReviewBar";
 import { Link, useRouter } from "@/i18n/routing";
 import { AUTH_TOKEN_KEY, DropdownMap, getDropdowns, getMe } from "@/lib/api";
 import { useAuthToken } from "@/hooks/use-auth-token";
@@ -29,15 +35,21 @@ import {
   officerNidUrl,
   officerPhotoUrl,
   removeOtherPhoto,
-  reviewNid,
   reviewPhone,
-  reviewPhoto,
-  reviewProfileBiodata,
+  reviewVerificationBatch,
   type PhoneQueueItem,
   type VerificationQueueFilters,
   VerificationQueueItem,
   VerificationSubmission,
 } from "@/lib/verification";
+import {
+  draftHasDecisions,
+  draftToBatchPayload,
+  emptyVerificationReviewDraft,
+  stagedDecisionCount,
+  type StagedReviewDecision,
+  type VerificationReviewDraft,
+} from "@/lib/verification-review-draft";
 
 function statusClass(status: string) {
   switch (status) {
@@ -59,12 +71,13 @@ type RejectTarget =
     }
   | { kind: "biodata" }
   | { kind: "nid"; subject: "member" | "creator" }
-  | { kind: "phone"; userId: string };
+  | { kind: "phone"; userId: string; immediate?: boolean };
 
 export default function VerificationPage() {
   const router = useRouter();
   const locale = useLocale();
   const t = useTranslations("verification");
+  const tOfficer = useTranslations("verification.officerContext");
   const tc = useTranslations("common");
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
@@ -78,6 +91,10 @@ export default function VerificationPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<RejectTarget | null>(null);
+  const [reviewDraft, setReviewDraft] = useState<VerificationReviewDraft>(
+    emptyVerificationReviewDraft,
+  );
+  const [finishingReview, setFinishingReview] = useState(false);
   const [editingBiodata, setEditingBiodata] = useState(false);
   const [queueQ, setQueueQ] = useState("");
   const [queueCreationMode, setQueueCreationMode] = useState("");
@@ -177,6 +194,7 @@ export default function VerificationPage() {
 
   useEffect(() => {
     if (!selectedId || !authorized) return;
+    setReviewDraft(emptyVerificationReviewDraft());
     loadSubmission(selectedId).catch((err) =>
       setError(err instanceof Error ? err.message : "Failed to load"),
     );
@@ -193,34 +211,81 @@ export default function VerificationPage() {
     }
   }
 
+  function confirmDiscardDraft() {
+    if (!draftHasDecisions(reviewDraft)) return true;
+    return window.confirm(t("batchReview.discardConfirm"));
+  }
+
+  function selectProfile(profileId: string) {
+    if (profileId === selectedId) return;
+    if (!confirmDiscardDraft()) return;
+    setSelectedId(profileId);
+    setEditingBiodata(false);
+    setMessage(null);
+    setError(null);
+    setReviewDraft(emptyVerificationReviewDraft());
+  }
+
+  function stagePhoto(photoId: string, staged: StagedReviewDecision) {
+    setReviewDraft((current) => ({
+      ...current,
+      photos: { ...current.photos, [photoId]: staged },
+    }));
+    setMessage(null);
+    setError(null);
+  }
+
+  function stageBiodata(staged: StagedReviewDecision) {
+    setReviewDraft((current) => ({ ...current, biodata: staged }));
+    setMessage(null);
+    setError(null);
+  }
+
+  function stageNid(subject: "member" | "creator", staged: StagedReviewDecision) {
+    setReviewDraft((current) => ({
+      ...current,
+      nid: { ...current.nid, [subject]: staged },
+    }));
+    setMessage(null);
+    setError(null);
+  }
+
+  function stagePhone(staged: StagedReviewDecision) {
+    setReviewDraft((current) => ({ ...current, phone: staged }));
+    setMessage(null);
+    setError(null);
+  }
+
   async function handlePhotoReview(
     photoId: string,
     decision: "approved" | "rejected",
     officerMessage?: string,
   ) {
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token) return;
-    setActing(photoId);
-    setError(null);
-    try {
-      await reviewPhoto(token, photoId, decision, officerMessage);
-      setMessage(t(decision === "approved" ? "photoApproved" : "photoRejected"));
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Review failed");
-    } finally {
-      setActing(null);
-    }
+    stagePhoto(photoId, { decision, officerMessage });
   }
 
-  async function handleRemoveOtherPhoto(photoId: string) {
+  async function handleRemoveOtherPhoto(
+    photoId: string,
+    kind: "other" | "family" = "other",
+  ) {
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
     if (!token) return;
-    if (!window.confirm(t("removeOtherPhotoConfirm"))) return;
+    if (
+      !window.confirm(
+        t(kind === "family" ? "removeFamilyPhotoConfirm" : "removeOtherPhotoConfirm"),
+      )
+    ) {
+      return;
+    }
     setActing(`remove-${photoId}`);
     setError(null);
     try {
       await removeOtherPhoto(token, photoId);
+      setReviewDraft((current) => {
+        const nextPhotos = { ...current.photos };
+        delete nextPhotos[photoId];
+        return { ...current, photos: nextPhotos };
+      });
       setMessage(t("photoRemoved"));
       await refresh();
     } catch (err) {
@@ -234,26 +299,7 @@ export default function VerificationPage() {
     decision: "approved" | "rejected",
     officerMessage?: string,
   ) {
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token || !submission) return;
-    setActing(`biodata-${decision}`);
-    setError(null);
-    try {
-      await reviewProfileBiodata(
-        token,
-        submission.profileId,
-        decision,
-        officerMessage,
-      );
-      setMessage(
-        t(decision === "approved" ? "biodataApproved" : "biodataRejected"),
-      );
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Review failed");
-    } finally {
-      setActing(null);
-    }
+    stageBiodata({ decision, officerMessage });
   }
 
   async function handleNidReview(
@@ -261,26 +307,19 @@ export default function VerificationPage() {
     subject: "member" | "creator" = "member",
     officerMessage?: string,
   ) {
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token || !submission) return;
-    setActing(`nid-${subject}-${decision}`);
-    setError(null);
-    try {
-      await reviewNid(token, submission.profileId, decision, subject, officerMessage);
-      setMessage(t(decision === "approved" ? "nidApproved" : "nidRejected"));
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Review failed");
-    } finally {
-      setActing(null);
-    }
+    stageNid(subject, { decision, officerMessage });
   }
 
   async function handlePhoneReview(
     userId: string,
     decision: "approved" | "rejected",
     officerMessage?: string,
+    immediate = false,
   ) {
+    if (!immediate) {
+      stagePhone({ decision, officerMessage });
+      return;
+    }
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
     if (!token) return;
     setActing(`phone-${decision}`);
@@ -298,6 +337,31 @@ export default function VerificationPage() {
     }
   }
 
+  async function handleFinishReview() {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (!token || !submission) return;
+    if (!draftHasDecisions(reviewDraft)) {
+      setError(t("batchReview.needDecision"));
+      return;
+    }
+    setFinishingReview(true);
+    setError(null);
+    try {
+      await reviewVerificationBatch(
+        token,
+        submission.profileId,
+        draftToBatchPayload(reviewDraft),
+      );
+      setReviewDraft(emptyVerificationReviewDraft());
+      setMessage(t("batchReview.finished"));
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Review failed");
+    } finally {
+      setFinishingReview(false);
+    }
+  }
+
   async function confirmReject(officerMessage: string) {
     if (!rejectTarget) return;
     const target = rejectTarget;
@@ -311,7 +375,12 @@ export default function VerificationPage() {
       return;
     }
     if (target.kind === "phone") {
-      await handlePhoneReview(target.userId, "rejected", officerMessage);
+      await handlePhoneReview(
+        target.userId,
+        "rejected",
+        officerMessage,
+        Boolean(target.immediate),
+      );
       return;
     }
     await handleNidReview("rejected", target.subject, officerMessage);
@@ -513,12 +582,7 @@ export default function VerificationPage() {
                   <li key={item.profileId}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedId(item.profileId);
-                        setEditingBiodata(false);
-                        setMessage(null);
-                        setError(null);
-                      }}
+                      onClick={() => selectProfile(item.profileId)}
                       className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
                         selectedId === item.profileId
                           ? "border-rose-400 bg-rose-50"
@@ -584,8 +648,7 @@ export default function VerificationPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              setSelectedId(item.profileId);
-                              setEditingBiodata(false);
+                              if (item.profileId) selectProfile(item.profileId);
                             }}
                             className="text-xs font-medium text-rose-700 hover:underline"
                           >
@@ -596,7 +659,7 @@ export default function VerificationPage() {
                           type="button"
                           disabled={acting?.startsWith("phone-") ?? false}
                           onClick={() =>
-                            void handlePhoneReview(item.userId, "approved")
+                            void handlePhoneReview(item.userId, "approved", undefined, true)
                           }
                           className="rounded bg-emerald-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-60"
                         >
@@ -606,7 +669,11 @@ export default function VerificationPage() {
                           type="button"
                           disabled={acting?.startsWith("phone-") ?? false}
                           onClick={() =>
-                            setRejectTarget({ kind: "phone", userId: item.userId })
+                            setRejectTarget({
+                              kind: "phone",
+                              userId: item.userId,
+                              immediate: true,
+                            })
                           }
                           className="rounded bg-red-700 px-2 py-1 text-xs font-semibold text-white disabled:opacity-60"
                         >
@@ -655,6 +722,17 @@ export default function VerificationPage() {
                             ? t("phoneVerifiedYes")
                             : t("phoneVerifiedNo")}
                       </dd>
+                      {submission.phoneReviewedAt || submission.phoneReviewedBy ? (
+                        <p className="mt-1 text-xs font-medium text-zinc-600">
+                          {officerReviewLabel(
+                            locale,
+                            submission.phoneReviewedAt ??
+                              submission.phoneVerifiedAt,
+                            submission.phoneReviewedBy,
+                            tOfficer,
+                          )}
+                        </p>
+                      ) : null}
                       {submission.phoneReviewStatus === "rejected" ? (
                         <OfficerInlineRejectionNote
                           message={rejectionMessageForCategory(
@@ -676,10 +754,25 @@ export default function VerificationPage() {
                     ) : null}
                     {submission.phoneReviewStatus === "pending" &&
                     submission.phone ? (
+                      reviewDraft.phone ? (
+                        <div className="md:col-span-2">
+                          <VerificationStagedDecision
+                            decision={reviewDraft.phone.decision}
+                            officerMessage={reviewDraft.phone.officerMessage}
+                            disabled={finishingReview}
+                            onUndo={() =>
+                              setReviewDraft((current) => ({
+                                ...current,
+                                phone: null,
+                              }))
+                            }
+                          />
+                        </div>
+                      ) : (
                       <div className="md:col-span-2 flex flex-wrap gap-2 pt-1">
                         <button
                           type="button"
-                          disabled={acting?.startsWith("phone-") ?? false}
+                          disabled={finishingReview}
                           onClick={() =>
                             void handlePhoneReview(submission.userId, "approved")
                           }
@@ -689,7 +782,7 @@ export default function VerificationPage() {
                         </button>
                         <button
                           type="button"
-                          disabled={acting?.startsWith("phone-") ?? false}
+                          disabled={finishingReview}
                           onClick={() =>
                             setRejectTarget({
                               kind: "phone",
@@ -701,6 +794,7 @@ export default function VerificationPage() {
                           {t("rejectPhone")}
                         </button>
                       </div>
+                      )
                     ) : null}
                     <div>
                       <dt className="text-zinc-500">{t("fullyVerified")}</dt>
@@ -754,6 +848,10 @@ export default function VerificationPage() {
                   createdAt={submission.createdAt}
                   updatedAt={submission.updatedAt}
                   profileBiodataReviewedAt={submission.profileBiodataReviewedAt}
+                  profileBiodataReviewedBy={submission.profileBiodataReviewedBy}
+                  verifiedAt={submission.verifiedAt}
+                  verifiedBy={submission.verifiedBy}
+                  isVerified={submission.isVerified}
                   consentedAt={submission.consentedAt}
                   verificationFeedback={submission.verificationFeedback}
                 />
@@ -801,6 +899,10 @@ export default function VerificationPage() {
                     onRequestBiodataReject={() => setRejectTarget({ kind: "biodata" })}
                     canApprove={canApproveBiodataNid}
                     dropdowns={dropdowns}
+                    stagedBiodata={reviewDraft.biodata}
+                    onUndoBiodataStage={() =>
+                      setReviewDraft((current) => ({ ...current, biodata: null }))
+                    }
                   />
                 ) : null}
 
@@ -821,9 +923,9 @@ export default function VerificationPage() {
                   ) : (
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
                       {submission.photos.map((photo) => {
+                        const isGalleryPhoto = photo.type === "gallery";
                         const isOtherPhoto =
-                          photo.type === "gallery" &&
-                          isOtherGalleryPhoto(photo);
+                          isGalleryPhoto && isOtherGalleryPhoto(photo);
                         const photoLabel =
                           photo.type === "primary"
                             ? t("primaryPhoto")
@@ -840,16 +942,15 @@ export default function VerificationPage() {
                           className="rounded-xl border border-zinc-200 p-3"
                         >
                           {mounted && authToken && photo.mimeType.startsWith("image/") && (
-                            <AuthenticatedBlobImage
+                            <OfficerPhotoPreview
                               token={authToken}
                               path={officerPhotoUrl(
                                 submission.profileId,
                                 photo.id,
                                 "display",
                               )}
-                              alt={photo.type}
+                              alt={photoLabel}
                               fetchBlob={fetchVerificationBlob}
-                              className="mb-3 aspect-square w-full rounded-lg border border-zinc-200 object-cover"
                             />
                           )}
                           <div className="flex flex-wrap items-center gap-2">
@@ -869,6 +970,17 @@ export default function VerificationPage() {
                               })}
                             </p>
                           ) : null}
+                          {photo.status !== "pending" &&
+                          (photo.reviewedAt || photo.reviewedBy) ? (
+                            <p className="text-xs text-zinc-500">
+                              {officerReviewLabel(
+                                locale,
+                                photo.reviewedAt,
+                                photo.reviewedBy,
+                                tOfficer,
+                              )}
+                            </p>
+                          ) : null}
                           {photo.status === "rejected" ? (
                             <OfficerInlineRejectionNote
                               message={rejectionMessageForPhoto(
@@ -878,7 +990,24 @@ export default function VerificationPage() {
                               )}
                             />
                           ) : null}
-                          {(photo.status === "pending" || isOtherPhoto) && (
+                          {photo.status === "pending" && reviewDraft.photos[photo.id] ? (
+                            <VerificationStagedDecision
+                              decision={reviewDraft.photos[photo.id].decision}
+                              officerMessage={
+                                reviewDraft.photos[photo.id].officerMessage
+                              }
+                              disabled={finishingReview}
+                              onUndo={() =>
+                                setReviewDraft((current) => {
+                                  const nextPhotos = { ...current.photos };
+                                  delete nextPhotos[photo.id];
+                                  return { ...current, photos: nextPhotos };
+                                })
+                              }
+                            />
+                          ) : null}
+                          {(photo.status === "pending" || isGalleryPhoto) &&
+                          !reviewDraft.photos[photo.id] ? (
                             <div className="mt-3 flex flex-wrap gap-2">
                               {photo.status === "pending" ? (
                                 <>
@@ -888,7 +1017,7 @@ export default function VerificationPage() {
                                     "approved" ? (
                                     <button
                                       type="button"
-                                      disabled={busy}
+                                      disabled={busy || finishingReview}
                                       onClick={() =>
                                         handlePhotoReview(photo.id, "approved")
                                       }
@@ -899,7 +1028,7 @@ export default function VerificationPage() {
                                   ) : null}
                                   <button
                                     type="button"
-                                    disabled={busy}
+                                    disabled={busy || finishingReview}
                                     onClick={() =>
                                       setRejectTarget({
                                         kind: "photo",
@@ -917,12 +1046,15 @@ export default function VerificationPage() {
                                   </button>
                                 </>
                               ) : null}
-                              {isOtherPhoto ? (
+                              {isGalleryPhoto ? (
                                 <button
                                   type="button"
                                   disabled={busy}
                                   onClick={() =>
-                                    void handleRemoveOtherPhoto(photo.id)
+                                    void handleRemoveOtherPhoto(
+                                      photo.id,
+                                      isOtherPhoto ? "other" : "family",
+                                    )
                                   }
                                   className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
                                 >
@@ -930,7 +1062,23 @@ export default function VerificationPage() {
                                 </button>
                               ) : null}
                             </div>
-                          )}
+                          ) : isGalleryPhoto && reviewDraft.photos[photo.id] ? (
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleRemoveOtherPhoto(
+                                    photo.id,
+                                    isOtherPhoto ? "other" : "family",
+                                  )
+                                }
+                                className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+                              >
+                                {t("remove")}
+                              </button>
+                            </div>
+                          ) : null}
                         </div>
                         );
                       })}
@@ -1041,13 +1189,14 @@ export default function VerificationPage() {
                                       ).toLocaleString(),
                                     })}
                                   </p>
-                                  {doc.reviewedAt ? (
+                                  {doc.reviewedAt || doc.reviewedBy ? (
                                     <p className="text-xs text-zinc-500">
-                                      {t("officerContext.reviewedAt", {
-                                        date: new Date(
-                                          doc.reviewedAt,
-                                        ).toLocaleString(),
-                                      })}
+                                      {officerReviewLabel(
+                                        locale,
+                                        doc.reviewedAt,
+                                        doc.reviewedBy,
+                                        tOfficer,
+                                      )}
                                     </p>
                                   ) : null}
                                 </div>
@@ -1059,11 +1208,28 @@ export default function VerificationPage() {
                                 message={rejectionMessageForCategory(
                                   submission.verificationFeedback,
                                   "nid",
+                                  { nidSubject: subject },
                                 )}
                               />
                             ) : null}
 
                             {readyForReview && !verifiedAt ? (
+                              reviewDraft.nid[subject] ? (
+                                <VerificationStagedDecision
+                                  decision={reviewDraft.nid[subject]!.decision}
+                                  officerMessage={
+                                    reviewDraft.nid[subject]!.officerMessage
+                                  }
+                                  disabled={finishingReview}
+                                  onUndo={() =>
+                                    setReviewDraft((current) => {
+                                      const nextNid = { ...current.nid };
+                                      delete nextNid[subject];
+                                      return { ...current, nid: nextNid };
+                                    })
+                                  }
+                                />
+                              ) : (
                               <div className="mt-4 flex flex-wrap gap-2">
                                 {submission.profileBiodataReviewStatus !==
                                   "pending" &&
@@ -1071,7 +1237,7 @@ export default function VerificationPage() {
                                   "approved" ? null : canApproveBiodataNid ? (
                                   <button
                                     type="button"
-                                    disabled={acting?.startsWith(`nid-${subject}-`) ?? false}
+                                    disabled={finishingReview}
                                     onClick={() => handleNidReview("approved", subject)}
                                     className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                                   >
@@ -1084,7 +1250,7 @@ export default function VerificationPage() {
                                 )}
                                 <button
                                   type="button"
-                                  disabled={acting?.startsWith(`nid-${subject}-`) ?? false}
+                                  disabled={finishingReview}
                                   onClick={() =>
                                     setRejectTarget({ kind: "nid", subject })
                                   }
@@ -1093,12 +1259,24 @@ export default function VerificationPage() {
                                   {t("rejectNid")}
                                 </button>
                               </div>
+                              )
                             ) : null}
                           </>
                         )}
                       </section>
                     );
                   })}
+
+                {!editingBiodata ? (
+                  <VerificationFinishReviewBar
+                    stagedCount={stagedDecisionCount(reviewDraft)}
+                    submitting={finishingReview}
+                    onFinish={() => void handleFinishReview()}
+                    onDiscard={() =>
+                      setReviewDraft(emptyVerificationReviewDraft())
+                    }
+                  />
+                ) : null}
               </div>
             )}
           </main>

@@ -1040,6 +1040,10 @@ const profileMedia = {
     submitError: "Could not submit for verification",
     submitRejectedNid:
       "Your NID was rejected. Re-upload front and back NID images before resubmitting.",
+    submitRejectedCreatorNid:
+      "Your NID (profile creator) was rejected. Re-upload front and back images before resubmitting.",
+    submitRejectedMemberNid:
+      "The member's NID was rejected. Re-upload front and back images before resubmitting.",
     submitNotQueued:
       "Your submission was not queued. Re-upload any rejected documents and try again.",
     uploaded: "Uploaded successfully",
@@ -1096,6 +1100,17 @@ const profileMedia = {
     setPrimary: "Set as primary",
     remove: "Remove",
     loadingPhoto: "Loading…",
+    crop: {
+      otherPhotoTitle: "Adjust your other photo (optional)",
+      familyPhotoTitle: "Adjust family photo (optional)",
+      galleryHint:
+        "Cropping is optional. Upload the original as-is, or drag and zoom to choose a square crop.",
+      zoomLabel: "Zoom",
+      useOriginalPhoto: "Use original photo",
+      useCroppedPhoto: "Use cropped photo",
+      loadError: "Could not load the selected image.",
+      exportError: "Could not prepare the cropped photo.",
+    },
     confirmPhotoTitle: "Check this photo",
     confirmPhotoHint:
       "This will be saved on your profile. Officers will not review it until you tap Submit for verification.",
@@ -1177,6 +1192,8 @@ const profileMedia = {
     summaryLabels: {
       biodata: "Profile biodata",
       nid: "NID documents",
+      creatorNid: "Your NID (profile creator)",
+      memberNid: "Member NID",
       photoPrimary: "Passport-size photo",
       photoGallery: "Your other or family photo",
     },
@@ -1189,6 +1206,8 @@ const profileMedia = {
     actionRequired: {
       biodata: "Update your profile details to match your NID, then resubmit for verification.",
       nid: "Upload clearer NID front and back images, then resubmit.",
+      creatorNid: "Upload clearer front and back images of your own NID (profile creator), then resubmit.",
+      memberNid: "Upload clearer front and back images of the member's NID, then resubmit.",
       photoPrimary: "Replace your passport-size photo with a clear image, then resubmit.",
       photoGallery: "Remove or replace your other or family photo with a suitable image.",
     },
@@ -1197,6 +1216,12 @@ const profileMedia = {
       biodata_rejected: "Your profile biodata was rejected. Update your details to match your NID, then resubmit.",
       nid_approved: "Your NID documents were approved.",
       nid_rejected: "Your NID documents were rejected. Upload clearer images and resubmit.",
+      nid_approved_creator: "Your NID (profile creator) was approved.",
+      nid_rejected_creator:
+        "Your NID (profile creator) was rejected. Upload clearer images and resubmit.",
+      nid_approved_member: "The member's NID documents were approved.",
+      nid_rejected_member:
+        "The member's NID documents were rejected. Upload clearer images and resubmit.",
       photo_approved_primary: "Your passport-size photo was approved.",
       photo_approved_gallery: "Your other or family photo was approved.",
       photo_rejected_primary: "Your passport-size photo was rejected. Upload a clearer photo.",
@@ -1216,6 +1241,10 @@ const profileMedia = {
     submitError: "যাচাইয়ের জন্য জমা দেওয়া যায়নি",
     submitRejectedNid:
       "আপনার NID প্রত্যাখ্যান হয়েছে। পুনরায় জমা দেওয়ার আগে NID-এর সামনে ও পেছনের ছবি আবার আপলোড করুন।",
+    submitRejectedCreatorNid:
+      "আপনার এনআইডি (প্রোফাইল তৈরিকারী) প্রত্যাখ্যান হয়েছে। পুনরায় জমা দেওয়ার আগে সামনে ও পেছনের ছবি আবার আপলোড করুন।",
+    submitRejectedMemberNid:
+      "সদস্যের এনআইডি প্রত্যাখ্যান হয়েছে। পুনরায় জমা দেওয়ার আগে সামনে ও পেছনের ছবি আবার আপলোড করুন।",
     submitNotQueued:
       "আপনার জমা যাচাই সারিতে যুক্ত হয়নি। প্রত্যাখ্যাত নথি আবার আপলোড করে চেষ্টা করুন।",
     uploaded: "সফলভাবে আপলোড হয়েছে",
@@ -1272,6 +1301,17 @@ const profileMedia = {
     setPrimary: "প্রধান হিসেবে সেট",
     remove: "মুছুন",
     loadingPhoto: "লোড হচ্ছে…",
+    crop: {
+      otherPhotoTitle: "আপনার অন্য ছবি সাজান (ঐচ্ছিক)",
+      familyPhotoTitle: "পারিবারিক ছবি সাজান (ঐচ্ছিক)",
+      galleryHint:
+        "ক্রপ করা বাধ্যতামূলক নয়। মূল ছবি যেমন আছে তেমনই আপলোড করুন, অথবা টেনে ও জুম করে বর্গাকার ক্রপ বেছে নিন।",
+      zoomLabel: "জুম",
+      useOriginalPhoto: "মূল ছবি ব্যবহার করুন",
+      useCroppedPhoto: "ক্রপ করা ছবি ব্যবহার করুন",
+      loadError: "নির্বাচিত ছবি লোড করা যায়নি।",
+      exportError: "ক্রপ করা ছবি তৈরি করা যায়নি।",
+    },
     confirmPhotoTitle: "ছবিটি দেখে নিন",
     confirmPhotoHint:
       "এই ছবি আপনার প্রোফাইলে সেভ হবে। যাচাইয়ের জন্য জমা না দেওয়া পর্যন্ত কর্মকর্তা পর্যালোচনা করবেন না।",
@@ -1353,6 +1393,8 @@ const profileMedia = {
     summaryLabels: {
       biodata: "প্রোফাইল বায়োডাটা",
       nid: "এনআইডি নথি",
+      creatorNid: "আপনার এনআইডি (প্রোফাইল তৈরিকারী)",
+      memberNid: "সদস্যের এনআইডি",
       photoPrimary: "পাসপোর্ট সাইজ ছবি",
       photoGallery: "আপনার অন্য বা পারিবারিক ছবি",
     },
@@ -1365,6 +1407,8 @@ const profileMedia = {
     actionRequired: {
       biodata: "এনআইডির সাথে মিলিয়ে প্রোফাইল আপডেট করে আবার জমা দিন।",
       nid: "পরিষ্কার এনআইডি সামনে ও পিছনের ছবি আপলোড করে আবার জমা দিন।",
+      creatorNid: "আপনার নিজের (প্রোফাইল তৈরিকারী) এনআইডির পরিষ্কার সামনে ও পিছনের ছবি আপলোড করে আবার জমা দিন।",
+      memberNid: "সদস্যের এনআইডির পরিষ্কার সামনে ও পিছনের ছবি আপলোড করে আবার জমা দিন।",
       photoPrimary: "পাসপোর্ট সাইজের পরিষ্কার ছবি আপলোড করুন।",
       photoGallery: "আপনার অন্য বা পারিবারিক ছবি সরিয়ে বা উপযুক্ত ছবি দিয়ে প্রতিস্থাপন করুন।",
     },
@@ -1373,6 +1417,12 @@ const profileMedia = {
       biodata_rejected: "আপনার প্রোফাইল বায়োডাটা প্রত্যাখ্যাত হয়েছে। এনআইডির সাথে মিলিয়ে আপডেট করে আবার জমা দিন।",
       nid_approved: "আপনার এনআইডি নথি অনুমোদিত হয়েছে।",
       nid_rejected: "আপনার এনআইডি নথি প্রত্যাখ্যাত হয়েছে। পরিষ্কার ছবি আপলোড করে আবার জমা দিন।",
+      nid_approved_creator: "আপনার এনআইডি (প্রোফাইল তৈরিকারী) অনুমোদিত হয়েছে।",
+      nid_rejected_creator:
+        "আপনার এনআইডি (প্রোফাইল তৈরিকারী) প্রত্যাখ্যাত হয়েছে। পরিষ্কার ছবি আপলোড করে আবার জমা দিন।",
+      nid_approved_member: "সদস্যের এনআইডি নথি অনুমোদিত হয়েছে।",
+      nid_rejected_member:
+        "সদস্যের এনআইডি নথি প্রত্যাখ্যাত হয়েছে। পরিষ্কার ছবি আপলোড করে আবার জমা দিন।",
       photo_approved_primary: "আপনার পাসপোর্ট সাইজ ছবি অনুমোদিত হয়েছে।",
       photo_approved_gallery: "আপনার অন্য বা পারিবারিক ছবি অনুমোদিত হয়েছে।",
       photo_rejected_primary: "আপনার পাসপোর্ট সাইজ ছবি প্রত্যাখ্যাত হয়েছে। পরিষ্কার ছবি আপলোড করুন।",

@@ -91,6 +91,9 @@ model User {
   phoneVerifiedAt DateTime?
   /// Manual review for foreign mobiles on email/abroad accounts. Null for BD OTP users.
   phoneReviewStatus MediaReviewStatus?
+  phoneReviewedAt DateTime?
+  phoneReviewedById String?
+  phoneReviewedBy User? @relation("PhoneReviewedBy", fields: [phoneReviewedById], references: [id], onDelete: SetNull)
   email           String?   @unique
   emailVerifiedAt DateTime?
   passwordHash    String?
@@ -136,6 +139,11 @@ model User {
   complaintDiaryEntries            MemberComplaintDiaryEntry[]
   staffActivityLogs              StaffActivityLog[]
   staffAssistedProfilesCreated   Profile[]           @relation("StaffAssistedProfiles")
+  phoneReviewsPerformed          User[]              @relation("PhoneReviewedBy")
+  biodataReviewsPerformed        Profile[]           @relation("ProfileBiodataReviewedBy")
+  profilesVerified               Profile[]           @relation("ProfileVerifiedBy")
+  photosReviewed                 ProfilePhoto[]      @relation("PhotoReviewedBy")
+  nidDocumentsReviewed           NidDocument[]       @relation("NidReviewedBy")
   pushTokens                     UserPushToken[]
   staffNotificationsTargeted     StaffNotification[]     @relation("StaffNotificationTarget")
   staffNotificationReads       StaffNotificationRead[]
@@ -493,7 +501,14 @@ model Profile {
   creatorNidVerifiedAt       DateTime?
   profileBiodataReviewStatus MediaReviewStatus?
   profileBiodataReviewedAt   DateTime?
+  profileBiodataReviewedById String?
+  /// Last time the member or staff pressed Submit/Resubmit for verification.
+  verificationSubmittedAt    DateTime?
+  profileBiodataReviewedBy   User?                @relation("ProfileBiodataReviewedBy", fields: [profileBiodataReviewedById], references: [id], onDelete: SetNull)
   profileBiodataApprovedSnapshot Json?
+  verifiedAt                 DateTime?
+  verifiedById               String?
+  verifiedBy                 User?                @relation("ProfileVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
 
   familyInfo        FamilyInfo?
   siblings          Sibling[]
@@ -556,6 +571,9 @@ model ProfilePhoto {
   fileSize   Int
   sortOrder  Int               @default(0)
   status     MediaReviewStatus @default(pending)
+  reviewedAt DateTime?
+  reviewedById String?
+  reviewedBy User?             @relation("PhotoReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   createdAt  DateTime          @default(now())
   updatedAt  DateTime          @updatedAt
 
@@ -574,6 +592,8 @@ model NidDocument {
   status      MediaReviewStatus @default(pending)
   submittedAt DateTime          @default(now())
   reviewedAt  DateTime?
+  reviewedById String?
+  reviewedBy  User?             @relation("NidReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 

@@ -19,7 +19,6 @@ import {
   buildVerificationBiodataChanges,
   isOnBehalfProfile,
   PROFILE_CREATION_MODES,
-  splitGalleryPhotos,
   type PhotoVariant,
 } from '@easymatch/shared';
 import { AuthService } from '../auth/auth.service';
@@ -44,12 +43,22 @@ import {
   parseStoredVerificationBiodataSnapshot,
 } from './verification-biodata-snapshot';
 import { StaffAssistedService } from './staff-assisted.service';
+import { invalidateHomeBootstrapCache } from '../discovery/discovery-home-bootstrap-cache';
 import {
   hasSubmittedVerificationPackage,
   isEligibleForVerificationQueue,
   isNidReadyForReview,
   isProfileFullyVerified,
 } from './verification-status';
+
+const reviewerSelect = {
+  id: true,
+  role: true,
+  email: true,
+  phone: true,
+  staffProfile: { select: { fullName: true } },
+  profile: { select: { fullName: true } },
+} satisfies Prisma.UserSelect;
 
 const submissionInclude = {
   user: {
@@ -58,9 +67,11 @@ const submissionInclude = {
       phone: true,
       phoneVerifiedAt: true,
       phoneReviewStatus: true,
+      phoneReviewedAt: true,
       email: true,
       emailVerifiedAt: true,
       isActive: true,
+      phoneReviewedBy: { select: reviewerSelect },
     },
   },
   familyInfo: true,
@@ -68,9 +79,46 @@ const submissionInclude = {
   paternalRelatives: true,
   maternalRelatives: true,
   partnerPreference: true,
-  photos: { orderBy: [{ type: 'asc' as const }, { sortOrder: 'asc' as const }] },
-  nidDocuments: { orderBy: { side: 'asc' as const } },
+  profileBiodataReviewedBy: { select: reviewerSelect },
+  verifiedBy: { select: reviewerSelect },
+  photos: {
+    orderBy: [{ type: 'asc' as const }, { sortOrder: 'asc' as const }],
+    include: { reviewedBy: { select: reviewerSelect } },
+  },
+  nidDocuments: {
+    orderBy: { side: 'asc' as const },
+    include: { reviewedBy: { select: reviewerSelect } },
+  },
 } satisfies Prisma.ProfileInclude;
+
+type ReviewerRecord = {
+  id: string;
+  role: string;
+  email: string | null;
+  phone: string | null;
+  staffProfile: { fullName: string | null } | null;
+  profile: { fullName: string | null } | null;
+};
+
+function toReviewerDto(reviewer: ReviewerRecord | null | undefined) {
+  if (!reviewer) return null;
+  return {
+    id: reviewer.id,
+    name:
+      reviewer.staffProfile?.fullName?.trim() ||
+      reviewer.profile?.fullName?.trim() ||
+      reviewer.email ||
+      reviewer.phone ||
+      null,
+    role: reviewer.role,
+  };
+}
+
+type ReviewWriteOptions = {
+  notifyMember?: boolean;
+  finalize?: boolean;
+  reviewerId?: string;
+};
 
 @Injectable()
 export class VerificationService {
@@ -182,6 +230,7 @@ export class VerificationService {
           nidVerifiedAt: profile.nidVerifiedAt,
           creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
           profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+          verificationSubmittedAt: profile.verificationSubmittedAt,
           identityDocumentKind: profile.identityDocumentKind,
           photos: profile.photos,
           nidDocuments: profile.nidDocuments,
@@ -275,7 +324,11 @@ export class VerificationService {
     userId: string,
     decision: 'approved' | 'rejected',
     officerMessage?: string,
+    options?: ReviewWriteOptions,
   ) {
+    const notifyMember = options?.notifyMember !== false;
+    const finalize = options?.finalize !== false;
+    const reviewerId = options?.reviewerId;
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -307,10 +360,14 @@ export class VerificationService {
           ? {
               phoneVerifiedAt: now,
               phoneReviewStatus: MediaReviewStatus.approved,
+              phoneReviewedAt: now,
+              phoneReviewedById: reviewerId ?? null,
             }
           : {
               phoneVerifiedAt: null,
               phoneReviewStatus: MediaReviewStatus.rejected,
+              phoneReviewedAt: now,
+              phoneReviewedById: reviewerId ?? null,
             },
     });
 
@@ -327,11 +384,11 @@ export class VerificationService {
       },
     );
 
-    if (user.profile?.id) {
-      await this.finalizeReview(user.profile.id, userId);
+    if (finalize && user.profile?.id) {
+      await this.finalizeReview(user.profile.id, userId, reviewerId);
     }
 
-    if (decision === 'rejected') {
+    if (notifyMember && decision === 'rejected') {
       void this.notifyVerificationActionRequired(
         userId,
         officerMessage?.trim() ||
@@ -382,6 +439,7 @@ export class VerificationService {
           creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
           creationMode: profile.creationMode,
           isVerified: profile.isVerified,
+          verificationSubmittedAt: profile.verificationSubmittedAt,
           identityDocumentKind: profile.identityDocumentKind,
           photos: profile.photos,
           nidDocuments: profile.nidDocuments,
@@ -399,11 +457,15 @@ export class VerificationService {
       phone: profile.user.phone,
       phoneVerifiedAt: profile.user.phoneVerifiedAt?.toISOString() ?? null,
       phoneReviewStatus: profile.user.phoneReviewStatus,
+      phoneReviewedAt: profile.user.phoneReviewedAt?.toISOString() ?? null,
+      phoneReviewedBy: toReviewerDto(profile.user.phoneReviewedBy),
       email: profile.user.email,
       identityDocumentKind: profile.identityDocumentKind,
       isVerified: profile.isVerified,
       isPaused: profile.isPaused,
       pausedAt: profile.pausedAt?.toISOString() ?? null,
+      verifiedAt: profile.verifiedAt?.toISOString() ?? null,
+      verifiedBy: toReviewerDto(profile.verifiedBy),
       verifiedOnBehalf: profile.verifiedOnBehalf,
       creationMode: profile.creationMode,
       onBehalfRelation: profile.onBehalfRelation,
@@ -416,6 +478,7 @@ export class VerificationService {
       profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
       profileBiodataReviewedAt:
         profile.profileBiodataReviewedAt?.toISOString() ?? null,
+      profileBiodataReviewedBy: toReviewerDto(profile.profileBiodataReviewedBy),
       verificationFeedback,
       nidReadyForReview: isNidReadyForReview(
         profile,
@@ -551,6 +614,8 @@ export class VerificationService {
         sortOrder: photo.sortOrder,
         status: photo.status,
         createdAt: photo.createdAt.toISOString(),
+        reviewedAt: photo.reviewedAt?.toISOString() ?? null,
+        reviewedBy: toReviewerDto(photo.reviewedBy),
       })),
       nidDocuments: profile.nidDocuments.map((doc) => ({
         id: doc.id,
@@ -561,6 +626,7 @@ export class VerificationService {
         status: doc.status,
         submittedAt: doc.submittedAt.toISOString(),
         reviewedAt: doc.reviewedAt?.toISOString() ?? null,
+        reviewedBy: toReviewerDto(doc.reviewedBy),
       })),
       biodataChanges,
       ...(await this.profiles.getCompletionSummary(profile.userId)),
@@ -592,8 +658,8 @@ export class VerificationService {
   }
 
   /**
-   * Officers may delete a member's "your other" gallery photo (e.g. duplicate of
-   * the main photo). Primary and family gallery slots cannot be removed here.
+   * Officers may delete a member's gallery photo: "your other" or family.
+   * The primary passport photo cannot be removed here.
    */
   async removeOtherPhoto(photoId: string) {
     const photo = await this.prisma.profilePhoto.findUnique({
@@ -613,21 +679,7 @@ export class VerificationService {
     }
     if (photo.type !== ProfilePhotoType.gallery) {
       throw new BadRequestException(
-        'Only "your other" gallery photos can be removed',
-      );
-    }
-
-    const gallery = await this.prisma.profilePhoto.findMany({
-      where: {
-        profileId: photo.profileId,
-        type: ProfilePhotoType.gallery,
-      },
-      select: { id: true, sortOrder: true, createdAt: true },
-    });
-    const { otherPhotos } = splitGalleryPhotos(gallery);
-    if (!otherPhotos.some((entry) => entry.id === photoId)) {
-      throw new BadRequestException(
-        'Only "your other" gallery photos can be removed',
+        'Only gallery photos can be removed. The main photo must stay on the profile.',
       );
     }
 
@@ -642,7 +694,11 @@ export class VerificationService {
     photoId: string,
     decision: 'approved' | 'rejected',
     officerMessage?: string,
+    options?: ReviewWriteOptions,
   ) {
+    const notifyMember = options?.notifyMember !== false;
+    const finalize = options?.finalize !== false;
+    const reviewerId = options?.reviewerId;
     const photo = await this.prisma.profilePhoto.findUnique({
       where: { id: photoId },
       include: {
@@ -651,6 +707,7 @@ export class VerificationService {
             id: true,
             userId: true,
             profileBiodataReviewStatus: true,
+            verificationSubmittedAt: true,
             user: { select: { isActive: true } },
           },
         },
@@ -678,6 +735,7 @@ export class VerificationService {
     } else if (
       !hasSubmittedVerificationPackage({
         profileBiodataReviewStatus: photo.profile.profileBiodataReviewStatus,
+        verificationSubmittedAt: photo.profile.verificationSubmittedAt,
       })
     ) {
       throw new BadRequestException(
@@ -685,9 +743,14 @@ export class VerificationService {
       );
     }
 
+    const now = new Date();
     const updated = await this.prisma.profilePhoto.update({
       where: { id: photoId },
-      data: { status },
+      data: {
+        status,
+        reviewedAt: now,
+        reviewedById: reviewerId ?? null,
+      },
     });
 
     const alertType = this.photoAlertType(photo.type, decision);
@@ -696,13 +759,15 @@ export class VerificationService {
         decision === 'rejected' ? officerMessage?.trim() : undefined,
       contextKey: decision === 'rejected' ? photoId : undefined,
     });
-    if (decision === 'rejected') {
+    if (notifyMember && decision === 'rejected') {
       void this.notifyVerificationActionRequired(
         photo.profile.userId,
         'A verification officer rejected one of your photos. Open Photos & Verification to review.',
       );
     }
-    await this.finalizeReview(updated.profileId, photo.profile.userId);
+    if (finalize) {
+      await this.finalizeReview(updated.profileId, photo.profile.userId, reviewerId);
+    }
 
     return {
       id: updated.id,
@@ -715,7 +780,11 @@ export class VerificationService {
     profileId: string,
     decision: 'approved' | 'rejected',
     officerMessage?: string,
+    options?: ReviewWriteOptions,
   ) {
+    const notifyMember = options?.notifyMember !== false;
+    const finalize = options?.finalize !== false;
+    const reviewerId = options?.reviewerId;
     const profile = await this.prisma.profile.findUnique({
       where: { id: profileId },
       include: submissionInclude,
@@ -754,6 +823,7 @@ export class VerificationService {
       data: {
         profileBiodataReviewStatus: status,
         profileBiodataReviewedAt: now,
+        profileBiodataReviewedById: reviewerId ?? null,
         ...(approvedSnapshot
           ? { profileBiodataApprovedSnapshot: approvedSnapshot as Prisma.InputJsonValue }
           : {}),
@@ -771,13 +841,15 @@ export class VerificationService {
         contextKey: decision === 'rejected' ? profileId : undefined,
       },
     );
-    if (decision === 'rejected') {
+    if (notifyMember && decision === 'rejected') {
       void this.notifyVerificationActionRequired(
         profile.userId,
         'Your profile biodata was rejected. Open Photos & Verification to review the officer feedback.',
       );
     }
-    await this.finalizeReview(profileId, profile.userId);
+    if (finalize) {
+      await this.finalizeReview(profileId, profile.userId, reviewerId);
+    }
 
     return {
       profileId,
@@ -793,7 +865,11 @@ export class VerificationService {
     decision: 'approved' | 'rejected',
     subject: NidDocumentSubject = NidDocumentSubject.member,
     officerMessage?: string,
+    options?: ReviewWriteOptions,
   ) {
+    const notifyMember = options?.notifyMember !== false;
+    const finalize = options?.finalize !== false;
+    const reviewerId = options?.reviewerId;
     const profile = await this.prisma.profile.findUnique({
       where: { id: profileId },
       include: {
@@ -850,7 +926,7 @@ export class VerificationService {
     await this.prisma.$transaction([
       this.prisma.nidDocument.updateMany({
         where: { profileId, subject },
-        data: { status, reviewedAt: now },
+        data: { status, reviewedAt: now, reviewedById: reviewerId ?? null },
       }),
       this.prisma.profile.update({
         where: { id: profileId },
@@ -873,17 +949,22 @@ export class VerificationService {
       {
         officerMessage:
           decision === 'rejected' ? officerMessage?.trim() : undefined,
-        contextKey:
-          decision === 'rejected' ? `${profileId}:${subject}` : undefined,
+        contextKey: `${profileId}:${subject}`,
       },
     );
-    if (decision === 'rejected') {
+    if (notifyMember && decision === 'rejected') {
       void this.notifyVerificationActionRequired(
         profile.userId,
-        'Your NID documents were rejected. Open Photos & Verification to upload clearer images.',
+        subject === NidDocumentSubject.creator
+          ? 'Your creator NID documents were rejected. Open Photos & Verification to upload clearer images.'
+          : isOnBehalfProfile(profile)
+            ? 'The member NID documents were rejected. Open Photos & Verification to upload clearer images.'
+            : 'Your NID documents were rejected. Open Photos & Verification to upload clearer images.',
       );
     }
-    await this.finalizeReview(profileId, profile.userId);
+    if (finalize) {
+      await this.finalizeReview(profileId, profile.userId, reviewerId);
+    }
 
     return {
       profileId,
@@ -900,6 +981,272 @@ export class VerificationService {
       isVerified: await this.getIsVerified(profileId),
       verifiedOnBehalf: await this.getVerifiedOnBehalf(profileId),
     };
+  }
+
+  async reviewBatch(
+    profileId: string,
+    input: {
+      photos?: Array<{
+        photoId: string;
+        decision: 'approved' | 'rejected';
+        officerMessage?: string;
+      }>;
+      biodata?: {
+        decision: 'approved' | 'rejected';
+        officerMessage?: string;
+      };
+      nid?: Array<{
+        subject: 'member' | 'creator';
+        decision: 'approved' | 'rejected';
+        officerMessage?: string;
+      }>;
+      phone?: {
+        decision: 'approved' | 'rejected';
+        officerMessage?: string;
+      };
+    },
+    reviewerId?: string,
+  ) {
+    const photos = input.photos ?? [];
+    const nid = input.nid ?? [];
+    if (
+      photos.length === 0 &&
+      !input.biodata &&
+      nid.length === 0 &&
+      !input.phone
+    ) {
+      throw new BadRequestException(
+        'Approve or reject at least one item before finishing the review',
+      );
+    }
+
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: {
+        id: true,
+        userId: true,
+        creationMode: true,
+        identityDocumentKind: true,
+        nidVerifiedAt: true,
+        creatorNidVerifiedAt: true,
+        profileBiodataReviewStatus: true,
+        verificationSubmittedAt: true,
+        user: {
+          select: {
+            isActive: true,
+            phone: true,
+            phoneReviewStatus: true,
+          },
+        },
+        photos: { select: { id: true, status: true } },
+        nidDocuments: {
+          select: { side: true, status: true, subject: true },
+        },
+      },
+    });
+    if (!profile) {
+      throw new NotFoundException('Profile not found');
+    }
+    if (!profile.user.isActive) {
+      throw new ForbiddenException('This account is no longer active');
+    }
+
+    const photoIds = new Set<string>();
+    for (const photo of photos) {
+      if (photoIds.has(photo.photoId)) {
+        throw new BadRequestException('Each photo can be reviewed only once');
+      }
+      photoIds.add(photo.photoId);
+      if (!profile.photos.some((entry) => entry.id === photo.photoId)) {
+        throw new BadRequestException('Photo does not belong to this profile');
+      }
+    }
+
+    const nidSubjects = new Set<string>();
+    for (const item of nid) {
+      if (nidSubjects.has(item.subject)) {
+        throw new BadRequestException('Each NID set can be reviewed only once');
+      }
+      nidSubjects.add(item.subject);
+    }
+
+    const decisionStatus = (decision: 'approved' | 'rejected') =>
+      decision === 'approved'
+        ? MediaReviewStatus.approved
+        : MediaReviewStatus.rejected;
+
+    if (input.phone) {
+      if (input.phone.decision === 'rejected') {
+        this.requireRejectionMessage(input.phone.officerMessage);
+      }
+      if (!profile.user.phone) {
+        throw new BadRequestException('Member has not submitted a contact phone');
+      }
+      if (
+        profile.user.phoneReviewStatus !== MediaReviewStatus.pending &&
+        profile.user.phoneReviewStatus !== decisionStatus(input.phone.decision)
+      ) {
+        throw new BadRequestException('Contact phone is not pending review');
+      }
+    }
+
+    for (const photo of photos) {
+      const current = profile.photos.find((entry) => entry.id === photo.photoId);
+      if (photo.decision === 'rejected') {
+        this.requireRejectionMessage(photo.officerMessage);
+      }
+      if (
+        current?.status !== MediaReviewStatus.pending &&
+        current?.status !== decisionStatus(photo.decision)
+      ) {
+        throw new BadRequestException('Photo has already been reviewed');
+      }
+      if (
+        photo.decision === 'approved' &&
+        current?.status === MediaReviewStatus.pending &&
+        !hasSubmittedVerificationPackage(profile)
+      ) {
+        throw new BadRequestException(
+          'Member has not submitted the profile yet. Approve photos after biodata is submitted.',
+        );
+      }
+    }
+
+    if (input.biodata) {
+      if (input.biodata.decision === 'rejected') {
+        this.requireRejectionMessage(input.biodata.officerMessage);
+      }
+      if (
+        profile.profileBiodataReviewStatus !== MediaReviewStatus.pending &&
+        profile.profileBiodataReviewStatus !==
+          decisionStatus(input.biodata.decision)
+      ) {
+        throw new BadRequestException(
+          'Profile biodata is not pending review or has already been reviewed',
+        );
+      }
+    }
+
+    for (const item of nid) {
+      const subject =
+        item.subject === 'creator'
+          ? NidDocumentSubject.creator
+          : NidDocumentSubject.member;
+      if (
+        subject === NidDocumentSubject.creator &&
+        !isOnBehalfProfile(profile)
+      ) {
+        throw new BadRequestException('This profile does not have creator NID');
+      }
+      if (item.decision === 'rejected') {
+        this.requireRejectionMessage(item.officerMessage);
+      }
+      const wanted = decisionStatus(item.decision);
+      const sides =
+        profile.identityDocumentKind === 'passport'
+          ? [NidDocumentSide.front]
+          : [NidDocumentSide.front, NidDocumentSide.back];
+      const alreadyApplied = sides.every((side) =>
+        profile.nidDocuments.some(
+          (doc) =>
+            doc.subject === subject &&
+            doc.side === side &&
+            doc.status === wanted,
+        ),
+      );
+      if (alreadyApplied) {
+        continue;
+      }
+      if (!isNidReadyForReview(profile, profile.nidDocuments, subject)) {
+        throw new BadRequestException(
+          profile.identityDocumentKind === 'passport'
+            ? 'Passport copy must be uploaded before review'
+            : 'Both NID front and back must be uploaded before review',
+        );
+      }
+      if (
+        item.decision === 'approved' &&
+        !hasSubmittedVerificationPackage(profile)
+      ) {
+        throw new BadRequestException(
+          'Member has not submitted the profile yet. Approve NID after biodata is submitted.',
+        );
+      }
+    }
+
+    const silent = { notifyMember: false, finalize: false, reviewerId };
+    let rejectedCount = 0;
+
+    if (
+      input.phone &&
+      profile.user.phoneReviewStatus === MediaReviewStatus.pending
+    ) {
+      await this.reviewPhone(
+        profile.userId,
+        input.phone.decision,
+        input.phone.officerMessage,
+        silent,
+      );
+      if (input.phone.decision === 'rejected') rejectedCount += 1;
+    }
+
+    for (const photo of photos) {
+      const current = profile.photos.find((entry) => entry.id === photo.photoId);
+      if (current?.status !== MediaReviewStatus.pending) {
+        continue;
+      }
+      await this.reviewPhoto(
+        photo.photoId,
+        photo.decision,
+        photo.officerMessage,
+        silent,
+      );
+      if (photo.decision === 'rejected') rejectedCount += 1;
+    }
+
+    if (
+      input.biodata &&
+      profile.profileBiodataReviewStatus === MediaReviewStatus.pending
+    ) {
+      await this.reviewProfileBiodata(
+        profileId,
+        input.biodata.decision,
+        input.biodata.officerMessage,
+        silent,
+      );
+      if (input.biodata.decision === 'rejected') rejectedCount += 1;
+    }
+
+    for (const item of nid) {
+      const subject =
+        item.subject === 'creator'
+          ? NidDocumentSubject.creator
+          : NidDocumentSubject.member;
+      if (!isNidReadyForReview(profile, profile.nidDocuments, subject)) {
+        continue;
+      }
+      await this.reviewNid(
+        profileId,
+        item.decision,
+        subject,
+        item.officerMessage,
+        silent,
+      );
+      if (item.decision === 'rejected') rejectedCount += 1;
+    }
+
+    await this.finalizeReview(profileId, profile.userId, reviewerId);
+
+    if (rejectedCount > 0) {
+      void this.notifyVerificationActionRequired(
+        profile.userId,
+        rejectedCount === 1
+          ? 'A verification officer rejected an item on your profile. Open Photos & Verification to review.'
+          : 'A verification officer rejected more than one item on your profile. Open Photos & Verification to review.',
+      );
+    }
+
+    return this.getSubmission(profileId);
   }
 
   async getPhotoFile(
@@ -966,12 +1313,16 @@ export class VerificationService {
       : VerificationAlertType.photo_rejected_gallery;
   }
 
-  private async finalizeReview(profileId: string, userId: string) {
+  private async finalizeReview(
+    profileId: string,
+    userId: string,
+    reviewerId?: string,
+  ) {
     const before = await this.prisma.profile.findUnique({
       where: { id: profileId },
       select: { isVerified: true },
     });
-    await this.recomputeIsVerified(profileId);
+    await this.recomputeIsVerified(profileId, reviewerId);
     const after = await this.prisma.profile.findUnique({
       where: { id: profileId },
       select: { isVerified: true },
@@ -988,6 +1339,7 @@ export class VerificationService {
     if (before?.isVerified !== after?.isVerified) {
       this.authService.clearSessionCache(userId);
     }
+    invalidateHomeBootstrapCache(userId);
     this.mediaService.clearMediaSummaryCacheForUser(userId);
   }
 
@@ -1019,7 +1371,7 @@ export class VerificationService {
     }
   }
 
-  private async recomputeIsVerified(profileId: string) {
+  private async recomputeIsVerified(profileId: string, reviewerId?: string) {
     const profile = await this.prisma.profile.findUnique({
       where: { id: profileId },
       include: {
@@ -1045,7 +1397,12 @@ export class VerificationService {
     ) {
       await this.prisma.profile.update({
         where: { id: profileId },
-        data: { isVerified, verifiedOnBehalf },
+        data: {
+          isVerified,
+          verifiedOnBehalf,
+          verifiedAt: isVerified ? new Date() : null,
+          verifiedById: isVerified ? (reviewerId ?? null) : null,
+        },
       });
     }
   }

@@ -33,7 +33,10 @@ function normalizeMemberHomeBootstrap(raw: MemberHomeBootstrap): MemberHomeBoots
   };
 }
 
-export async function getMemberHomeBootstrap() {
+export async function getMemberHomeBootstrap(options?: { forceFresh?: boolean }) {
+  if (options?.forceFresh) {
+    invalidateDedupeCache("discovery:home-bootstrap");
+  }
   return dedupeRequest(
     "discovery:home-bootstrap",
     async () => {
@@ -147,6 +150,9 @@ export async function respondDiscoveryInterest(interestId: string, accept: boole
   invalidateDedupeCache("discovery-connections");
   invalidateDedupeCache("discovery:home-bootstrap");
   invalidateDedupeCache("alerts-summary");
+  invalidateDedupeCache("discovery:list:");
+  invalidateDedupeCache("discovery-profile:");
+  invalidateDedupeCache("discovery-comparison:");
   return result;
 }
 

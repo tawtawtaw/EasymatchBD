@@ -20,10 +20,12 @@ function baseProfile(
     creatorNidVerifiedAt: null,
     profileBiodataReviewStatus: MediaReviewStatus.pending,
     identityDocumentKind: IdentityDocumentKind.nid,
+    verificationSubmittedAt: new Date('2026-01-02T00:00:00.000Z'),
     photos: [
       {
         type: ProfilePhotoType.primary,
         status: MediaReviewStatus.pending,
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
       },
     ],
     nidDocuments: [
@@ -31,11 +33,13 @@ function baseProfile(
         side: NidDocumentSide.front,
         status: MediaReviewStatus.pending,
         subject: NidDocumentSubject.member,
+        submittedAt: new Date('2026-01-01T00:00:00.000Z'),
       },
       {
         side: NidDocumentSide.back,
         status: MediaReviewStatus.pending,
         subject: NidDocumentSubject.member,
+        submittedAt: new Date('2026-01-01T00:00:00.000Z'),
       },
     ],
     user: null,
@@ -151,6 +155,7 @@ describe('isEligibleForVerificationQueue', () => {
       isEligibleForVerificationQueue(
         baseProfile({
           profileBiodataReviewStatus: null,
+          verificationSubmittedAt: null,
         }),
       ),
     ).toBe(false);
@@ -158,6 +163,50 @@ describe('isEligibleForVerificationQueue', () => {
 
   it('includes complete package with biodata pending', () => {
     expect(isEligibleForVerificationQueue(baseProfile())).toBe(true);
+  });
+
+  it('excludes a reuploaded NID until the member resubmits', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.member,
+              submittedAt: new Date('2026-01-03T00:00:00.000Z'),
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.pending,
+              subject: NidDocumentSubject.member,
+              submittedAt: new Date('2026-01-03T00:00:00.000Z'),
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps a submitted package queued after biodata is rejected and NID is still pending', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.rejected,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps a rejected package queued even if the submit stamp is missing', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.rejected,
+          verificationSubmittedAt: null,
+        }),
+      ),
+    ).toBe(true);
   });
 
   it('includes biodata-approved package with pending primary photo', () => {
@@ -169,6 +218,7 @@ describe('isEligibleForVerificationQueue', () => {
             {
               type: ProfilePhotoType.primary,
               status: MediaReviewStatus.pending,
+              createdAt: new Date('2026-01-01T00:00:00.000Z'),
             },
           ],
           nidDocuments: [
@@ -176,11 +226,13 @@ describe('isEligibleForVerificationQueue', () => {
               side: NidDocumentSide.front,
               status: MediaReviewStatus.approved,
               subject: NidDocumentSubject.member,
+              submittedAt: new Date('2026-01-01T00:00:00.000Z'),
             },
             {
               side: NidDocumentSide.back,
               status: MediaReviewStatus.approved,
               subject: NidDocumentSubject.member,
+              submittedAt: new Date('2026-01-01T00:00:00.000Z'),
             },
           ],
         }),

@@ -6,6 +6,12 @@ import { apiFetch, readJsonResponse } from "@/lib/parse-response";
 
 export type MediaReviewStatus = "pending" | "approved" | "rejected";
 
+export type VerificationReviewer = {
+  id: string;
+  name: string | null;
+  role: string;
+};
+
 export type VerificationQueueItem = {
   profileId: string;
   profileCode: string;
@@ -164,11 +170,15 @@ export type VerificationSubmission = {
   phone: string;
   phoneVerifiedAt: string | null;
   phoneReviewStatus?: MediaReviewStatus | null;
+  phoneReviewedAt?: string | null;
+  phoneReviewedBy?: VerificationReviewer | null;
   email?: string | null;
   identityDocumentKind?: "nid" | "passport";
   isVerified: boolean;
   isPaused?: boolean;
   pausedAt?: string | null;
+  verifiedAt?: string | null;
+  verifiedBy?: VerificationReviewer | null;
   verifiedOnBehalf: boolean;
   creationMode: "self" | "on_behalf" | "staff_assisted" | null;
   onBehalfRelation: string | null;
@@ -180,6 +190,7 @@ export type VerificationSubmission = {
   creatorNidVerifiedAt: string | null;
   profileBiodataReviewStatus: MediaReviewStatus | null;
   profileBiodataReviewedAt: string | null;
+  profileBiodataReviewedBy?: VerificationReviewer | null;
   verificationFeedback?: import("@/lib/media").VerificationFeedback | null;
   nidReadyForReview: boolean;
   creatorNidReadyForReview: boolean;
@@ -198,6 +209,8 @@ export type VerificationSubmission = {
     sortOrder: number;
     status: MediaReviewStatus;
     createdAt: string;
+    reviewedAt?: string | null;
+    reviewedBy?: VerificationReviewer | null;
   }[];
   nidDocuments: {
     id: string;
@@ -208,6 +221,7 @@ export type VerificationSubmission = {
     status: MediaReviewStatus;
     submittedAt: string;
     reviewedAt: string | null;
+    reviewedBy?: VerificationReviewer | null;
   }[];
   biodataChanges: VerificationBiodataChanges;
   completionPercent?: number;
@@ -347,6 +361,43 @@ export async function reviewProfileBiodata(
     profileBiodataReviewedAt: string;
     isVerified: boolean;
   }>(res);
+}
+
+export type VerificationReviewBatchPayload = {
+  photos?: Array<{
+    photoId: string;
+    decision: "approved" | "rejected";
+    officerMessage?: string;
+  }>;
+  biodata?: {
+    decision: "approved" | "rejected";
+    officerMessage?: string;
+  };
+  nid?: Array<{
+    subject: "member" | "creator";
+    decision: "approved" | "rejected";
+    officerMessage?: string;
+  }>;
+  phone?: {
+    decision: "approved" | "rejected";
+    officerMessage?: string;
+  };
+};
+
+export async function reviewVerificationBatch(
+  token: string,
+  profileId: string,
+  payload: VerificationReviewBatchPayload,
+) {
+  const res = await fetch(
+    `${getApiBaseUrl()}/verification/profiles/${profileId}/review-batch`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseResponse<VerificationSubmission>(res);
 }
 
 export async function reviewNid(

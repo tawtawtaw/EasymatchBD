@@ -15,6 +15,7 @@ export function StaffNotificationBell() {
   const { summary, notifications, loadNotifications, markRead, markAllRead } =
     useStaffAlerts();
   const [open, setOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -44,7 +45,10 @@ export function StaffNotificationBell() {
       <button
         type="button"
         aria-label={t("notifications")}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          setActionError(null);
+          setOpen((value) => !value);
+        }}
         className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-300 bg-white text-base text-zinc-700 shadow-sm hover:border-rose-300 hover:text-rose-800"
       >
         🔔
@@ -62,13 +66,28 @@ export function StaffNotificationBell() {
             {summary.unreadNotifications > 0 ? (
               <button
                 type="button"
-                onClick={() => void markAllRead()}
+                onClick={() => {
+                  setActionError(null);
+                  void markAllRead().catch((err: unknown) => {
+                    setActionError(
+                      err instanceof Error
+                        ? err.message
+                        : t("notificationsUpdateFailed"),
+                    );
+                  });
+                }}
                 className="text-xs font-semibold text-rose-800 hover:underline"
               >
                 {t("markAllRead")}
               </button>
             ) : null}
           </div>
+
+          {actionError ? (
+            <p className="border-b border-red-100 bg-red-50 px-4 py-2 text-xs text-red-800">
+              {actionError}
+            </p>
+          ) : null}
 
           <div className="max-h-80 overflow-y-auto">
             {notifications.length === 0 ? (
@@ -79,9 +98,19 @@ export function StaffNotificationBell() {
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    void markRead([item.id]);
-                    setOpen(false);
-                    router.push(item.linkPath);
+                    setActionError(null);
+                    void markRead([item.id])
+                      .then(() => {
+                        setOpen(false);
+                        router.push(item.linkPath);
+                      })
+                      .catch((err: unknown) => {
+                        setActionError(
+                          err instanceof Error
+                            ? err.message
+                            : t("notificationsUpdateFailed"),
+                        );
+                      });
                   }}
                   className={`block w-full border-b border-zinc-50 px-4 py-3 text-left hover:bg-rose-50 ${
                     item.read ? "opacity-70" : ""

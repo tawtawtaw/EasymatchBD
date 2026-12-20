@@ -21,7 +21,10 @@ import { membershipPlanLabel } from "../../lib/membership-labels";
 import { getApiErrorMessage } from "../../lib/api-error";
 import type { ProfileHomeScreenProps } from "../../navigation/types";
 import { getProfileEditorBootstrap } from "../../services/profile";
-import { getVerificationFeedback } from "../../services/media";
+import {
+  dismissVerificationAlerts,
+  getVerificationFeedback,
+} from "../../services/media";
 import {
   memberProfileSummaryFromEditorBootstrap,
   resolveMemberProfileDisplayName,
@@ -60,6 +63,7 @@ export default function ProfileScreen({ navigation }: ProfileHomeScreenProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dismissingAlerts, setDismissingAlerts] = useState(false);
   const hasLoadedRef = useRef(false);
 
   const load = useCallback(async (options?: { refresh?: boolean; silent?: boolean }) => {
@@ -120,6 +124,20 @@ export default function ProfileScreen({ navigation }: ProfileHomeScreenProps) {
   const displayVerificationFeedback =
     storeVerificationFeedback ?? verificationFeedback;
 
+  async function handleDismissAlerts() {
+    setDismissingAlerts(true);
+    setError(null);
+    try {
+      await dismissVerificationAlerts();
+      await syncVerification(true);
+      await load({ refresh: true, silent: true });
+    } catch (err) {
+      setError(getApiErrorMessage(err, copy.loadError));
+    } finally {
+      setDismissingAlerts(false);
+    }
+  }
+
   const verified = session?.isVerified ?? user?.profile?.isVerified ?? false;
   const planCode = session?.subscription?.plan ?? user?.subscription?.plan ?? "free";
   const planLabel = membershipPlanLabel(planCode, tariffs, locale);
@@ -156,7 +174,8 @@ export default function ProfileScreen({ navigation }: ProfileHomeScreenProps) {
             copy={mediaCopy}
             feedback={displayVerificationFeedback}
             compact
-            hideAlertHistory
+            onDismiss={() => void handleDismissAlerts()}
+            dismissing={dismissingAlerts}
           />
         </View>
       ) : null}

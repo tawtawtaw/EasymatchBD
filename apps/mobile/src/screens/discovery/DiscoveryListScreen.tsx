@@ -260,7 +260,6 @@ export default function DiscoveryListScreen({ navigation }: DiscoveryListScreenP
             copy={mediaCopy}
             feedback={verificationFeedback}
             compact
-            hideAlertHistory
           />
         </View>
       ) : null}

@@ -19,6 +19,7 @@ import {
 import { AuthenticatedImage } from "../../components/AuthenticatedImage";
 import { MediaCaptureActions } from "../../components/MediaCaptureActions";
 import { PhotoConfirmModal } from "../../components/PhotoConfirmModal";
+import { PhotoCropModal } from "../../components/PhotoCropModal";
 import { VerificationFeedbackPanel } from "../../components/VerificationFeedbackPanel";
 import { ErrorState, LoadingState } from "../../components/ScreenState";
 import { tProfileMedia } from "../../i18n/messages";
@@ -216,6 +217,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       }
     | null
   >(null);
+  const [pendingCrop, setPendingCrop] = useState<{
+    file: PickedMediaFile;
+    gallerySlot?: "other" | "family";
+  } | null>(null);
 
   const profileId = user?.profile?.id ?? null;
 
@@ -425,6 +430,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
     });
     const file = await resolveCaptureOutcome(outcome);
     if (!file) return;
+    if (type === "gallery") {
+      setPendingCrop({ file, gallerySlot });
+      return;
+    }
     await uploadPhotoFile(file, type, gallerySlot);
   }
 
@@ -453,6 +462,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
     }
     if (outcome.status === "cancelled") return;
     if (outcome.status !== "success") return;
+    if (type === "gallery") {
+      setPendingCrop({ file: outcome.file, gallerySlot });
+      return;
+    }
     setPendingConfirm({
       kind: "photo",
       file: outcome.file,
@@ -647,7 +660,16 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       return;
     }
     if (computeVerificationSubmitState(media, { biodataComplete }).nidRejected) {
-      setError(copy.submitRejectedNid);
+      setError(
+        isOnBehalfProfile(media)
+          ? copy.submitRejectedCreatorNid
+          : copy.submitRejectedNid,
+      );
+      setMessage(null);
+      return;
+    }
+    if (isOnBehalfProfile(media) && media.nidStatus === "rejected") {
+      setError(copy.submitRejectedMemberNid);
       setMessage(null);
       return;
     }
@@ -786,7 +808,9 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   else if (submitState.canResubmit) submitLabel = copy.resubmitForReview;
 
   const displayNidStatus = requiredNidStatus(media) ?? media.nidStatus;
-  const submittedForReview = media.profileBiodataReviewStatus === "pending";
+  const submittedForReview =
+    media.profileBiodataReviewStatus === "pending" &&
+    !submitState.canResubmit;
   const nidStatusLabel =
     displayNidStatus === "pending" && !submittedForReview
       ? copy.savedOnProfile
@@ -805,6 +829,28 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       onConfirm={() => void confirmPendingUpload()}
       onRetake={() => void retakePendingUpload()}
       onCancel={() => setPendingConfirm(null)}
+    />
+    <PhotoCropModal
+      visible={pendingCrop !== null}
+      file={pendingCrop?.file ?? null}
+      title={
+        pendingCrop?.gallerySlot === "family"
+          ? copy.crop.familyPhotoTitle
+          : copy.crop.otherPhotoTitle
+      }
+      hint={copy.crop.galleryHint}
+      zoomLabel={copy.crop.zoomLabel}
+      useOriginalLabel={copy.crop.useOriginalPhoto}
+      useCroppedLabel={copy.crop.useCroppedPhoto}
+      cancelLabel={copy.cancel}
+      loadErrorLabel={copy.crop.loadError}
+      exportErrorLabel={copy.crop.exportError}
+      onCancel={() => setPendingCrop(null)}
+      onConfirm={(file) => {
+        const gallerySlot = pendingCrop?.gallerySlot;
+        setPendingCrop(null);
+        void uploadPhotoFile(file, "gallery", gallerySlot);
+      }}
     />
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       {message ? <Text style={styles.success}>{message}</Text> : null}
@@ -1247,7 +1293,16 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
           </>
         ) : null}
         {submitState.nidRejected && !awaitingOfficer ? (
-          <Text style={styles.stepHint}>{copy.actionRequired.nid}</Text>
+          <Text style={styles.stepHint}>
+            {isOnBehalfProfile(media)
+              ? copy.actionRequired.creatorNid
+              : copy.actionRequired.nid}
+          </Text>
+        ) : null}
+        {isOnBehalfProfile(media) &&
+        media.nidStatus === "rejected" &&
+        !awaitingOfficer ? (
+          <Text style={styles.stepHint}>{copy.actionRequired.memberNid}</Text>
         ) : null}
         {submitState.canResubmit && !awaitingOfficer ? (
           <Text style={styles.stepHint}>{copy.actionRequired.biodata}</Text>

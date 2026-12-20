@@ -19,6 +19,7 @@ export function invalidateMemberProfileStateCaches() {
   invalidateDedupeCache("auth:session");
   invalidateDedupeCache("auth:me:1");
   invalidateDedupeCache("auth:me:0");
+  invalidateDedupeCache("discovery:home-bootstrap");
   clearMemberVerificationMediaCache();
 }
 

@@ -25,6 +25,7 @@ import { buildVerificationBiodataSnapshotFromProfile } from '../verification/ver
 import {
   hasSubmittedVerificationPackage,
   isVerificationPackageComplete,
+  packageAwaitingMemberResubmit,
 } from '../verification/verification-status';
 import { VerificationService } from '../verification/verification.service';
 
@@ -86,9 +87,12 @@ const MEMBER_LIST_PROFILE_SELECT = {
   nidVerifiedAt: true,
   creatorNidVerifiedAt: true,
   profileBiodataReviewStatus: true,
+  verificationSubmittedAt: true,
   updatedAt: true,
-  photos: { select: { type: true, status: true } },
-  nidDocuments: { select: { side: true, subject: true, status: true } },
+  photos: { select: { type: true, status: true, createdAt: true } },
+  nidDocuments: {
+    select: { side: true, subject: true, status: true, submittedAt: true },
+  },
 } satisfies Prisma.ProfileSelect;
 
 type MemberListProfile = Prisma.ProfileGetPayload<{
@@ -886,6 +890,7 @@ export class AdminProfilesService {
       nidVerifiedAt: profile.nidVerifiedAt,
       creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
       profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+      verificationSubmittedAt: profile.verificationSubmittedAt,
       identityDocumentKind: profile.identityDocumentKind,
       photos: profile.photos,
       nidDocuments: profile.nidDocuments,
@@ -898,7 +903,8 @@ export class AdminProfilesService {
     };
     if (
       !isVerificationPackageComplete(packageProfile) ||
-      !hasSubmittedVerificationPackage(packageProfile)
+      !hasSubmittedVerificationPackage(packageProfile) ||
+      packageAwaitingMemberResubmit(packageProfile)
     ) {
       return [];
     }

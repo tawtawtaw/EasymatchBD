@@ -191,10 +191,50 @@ export type VerificationPackageProfile = Pick<
 > & {
   profileBiodataReviewStatus?: MediaReviewStatus | null;
   identityDocumentKind?: IdentityDocumentKind | null;
-  photos: Pick<ProfilePhoto, 'type' | 'status'>[];
-  nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
+  photos: Array<
+    Pick<ProfilePhoto, 'type' | 'status'> & {
+      createdAt?: Date | string | null;
+    }
+  >;
+  nidDocuments: Array<
+    Pick<NidDocument, 'side' | 'status' | 'subject'> & {
+      submittedAt?: Date | string | null;
+      createdAt?: Date | string | null;
+    }
+  >;
+  verificationSubmittedAt?: Date | string | null;
   user?: AbroadPhoneUserFields | null;
 };
+
+function timestampMs(value: Date | string | null | undefined) {
+  if (!value) return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Replacement photo or NID uploaded after the last Submit/Resubmit is not queued yet. */
+export function packageAwaitingMemberResubmit(
+  profile: Pick<
+    VerificationPackageProfile,
+    'verificationSubmittedAt' | 'photos' | 'nidDocuments'
+  >,
+): boolean {
+  const submittedAt = timestampMs(profile.verificationSubmittedAt);
+  if (submittedAt == null) return false;
+
+  const newerPendingPhoto = profile.photos.some((photo) => {
+    if (photo.status !== MediaReviewStatus.pending) return false;
+    const createdAt = timestampMs(photo.createdAt);
+    return createdAt != null && createdAt > submittedAt;
+  });
+  if (newerPendingPhoto) return true;
+
+  return profile.nidDocuments.some((doc) => {
+    if (doc.status !== MediaReviewStatus.pending) return false;
+    const uploadedAt = timestampMs(doc.submittedAt) ?? timestampMs(doc.createdAt);
+    return uploadedAt != null && uploadedAt > submittedAt;
+  });
+}
 
 /**
  * Same bar as member/staff submitForVerification: primary photo + required ID
@@ -234,13 +274,23 @@ export function isVerificationPackageComplete(
   return true;
 }
 
-/** Member/staff must have clicked Submit at least once (biodata pending or approved). */
+/**
+ * Member/staff must have clicked Submit at least once.
+ * A later biodata rejection does not undo that submission, so NID and photos
+ * from the same package can still be approved.
+ */
 export function hasSubmittedVerificationPackage(
-  profile: Pick<VerificationPackageProfile, 'profileBiodataReviewStatus'>,
+  profile: Pick<VerificationPackageProfile, 'profileBiodataReviewStatus'> & {
+    verificationSubmittedAt?: Date | string | null;
+  },
 ): boolean {
+  if (profile.verificationSubmittedAt) {
+    return true;
+  }
   return (
     profile.profileBiodataReviewStatus === MediaReviewStatus.pending ||
-    profile.profileBiodataReviewStatus === MediaReviewStatus.approved
+    profile.profileBiodataReviewStatus === MediaReviewStatus.approved ||
+    profile.profileBiodataReviewStatus === MediaReviewStatus.rejected
   );
 }
 
@@ -257,6 +307,11 @@ export function isEligibleForVerificationQueue(
 
   // Uploaded media without Submit must not enter the VO queue.
   if (!hasSubmittedVerificationPackage(profile)) {
+    return false;
+  }
+
+  // Replacing a rejected photo or NID must wait for Resubmit.
+  if (packageAwaitingMemberResubmit(profile)) {
     return false;
   }
 

@@ -256,6 +256,8 @@ export class ProfilesService {
         phone,
         phoneVerifiedAt: null,
         phoneReviewStatus: MediaReviewStatus.pending,
+        phoneReviewedAt: null,
+        phoneReviewedById: null,
       },
       select: {
         phone: true,
@@ -275,7 +277,12 @@ export class ProfilesService {
     if (wasApproved && user.profile?.isVerified) {
       await this.prisma.profile.update({
         where: { id: user.profile.id },
-        data: { isVerified: false, verifiedOnBehalf: false },
+        data: {
+          isVerified: false,
+          verifiedOnBehalf: false,
+          verifiedAt: null,
+          verifiedById: null,
+        },
       });
     }
 

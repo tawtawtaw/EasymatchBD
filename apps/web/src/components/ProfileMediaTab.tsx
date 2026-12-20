@@ -729,7 +729,12 @@ export function ProfileMediaTab({
       (submittedAck || !canResubmit);
 
     if (nidRejected) {
-      onError(t("submitRejectedNid"));
+      onError(onBehalf ? t("submitRejectedCreatorNid") : t("submitRejectedNid"));
+      onMessage(null);
+      return;
+    }
+    if (onBehalf && media.nidStatus === "rejected") {
+      onError(t("submitRejectedMemberNid"));
       onMessage(null);
       return;
     }
@@ -917,7 +922,11 @@ export function ProfileMediaTab({
   function reviewStatusLabel(status: string) {
     if (
       status === "pending" &&
-      media?.profileBiodataReviewStatus !== "pending"
+      (media?.profileBiodataReviewStatus !== "pending" ||
+        computeVerificationSubmitState(media, {
+          amendmentDirty,
+          biodataComplete,
+        }).canResubmit)
     ) {
       return t("reviewStatus.saved");
     }
@@ -1424,7 +1433,12 @@ export function ProfileMediaTab({
           </p>
         ) : null}
         {nidRejected ? (
-          <p className="mt-3 text-sm text-amber-900">{t("submitRejectedNid")}</p>
+          <p className="mt-3 text-sm text-amber-900">
+            {onBehalf ? t("submitRejectedCreatorNid") : t("submitRejectedNid")}
+          </p>
+        ) : null}
+        {onBehalf && media?.nidStatus === "rejected" ? (
+          <p className="mt-3 text-sm text-amber-900">{t("submitRejectedMemberNid")}</p>
         ) : null}
       </section>
     </div>

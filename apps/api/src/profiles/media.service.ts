@@ -105,6 +105,7 @@ type MediaSummaryResponse = {
   creatorNidVerifiedAt: Date | null;
   profileBiodataReviewStatus: MediaReviewStatus | null;
   profileBiodataReviewedAt: Date | null;
+  verificationSubmittedAt: string | null;
   photos: Array<{
     id: string;
     type: ProfilePhotoType;
@@ -180,6 +181,8 @@ export class MediaService {
       creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
       profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
       profileBiodataReviewedAt: profile.profileBiodataReviewedAt,
+      verificationSubmittedAt:
+        profile.verificationSubmittedAt?.toISOString() ?? null,
       photos: profile.photos.map((photo) => this.toPhotoDto(photo)),
       nidDocuments: profile.nidDocuments.map((doc) => this.toNidDto(doc)),
       nidStatus: this.resolveNidStatus(
@@ -328,6 +331,7 @@ export class MediaService {
       !verifiedAt &&
       allRequiredNidPending
     ) {
+      await this.markVerificationSubmitted(profile.id, userId);
       void this.staffNotifications.notifyVerificationSubmission({
         profileId: profile.id,
         profileCode: profile.profileCode,
@@ -369,13 +373,14 @@ export class MediaService {
             data: {
               profileBiodataReviewStatus: MediaReviewStatus.pending,
               profileBiodataReviewedAt: null,
+              profileBiodataReviewedById: null,
             },
             select: {
               profileBiodataReviewStatus: true,
             },
           });
 
-          this.invalidateMediaSummaryCache(userId);
+          await this.markVerificationSubmitted(profile.id, userId);
           void this.staffNotifications.notifyVerificationSubmission({
             profileId: profile.id,
             profileCode: profile.profileCode,
@@ -392,15 +397,18 @@ export class MediaService {
           data: {
             profileBiodataReviewStatus: MediaReviewStatus.pending,
             profileBiodataReviewedAt: null,
+            profileBiodataReviewedById: null,
             isVerified: false,
             verifiedOnBehalf: false,
+            verifiedAt: null,
+            verifiedById: null,
           },
           select: {
             profileBiodataReviewStatus: true,
           },
         });
 
-        this.invalidateMediaSummaryCache(userId);
+        await this.markVerificationSubmitted(profile.id, userId);
         void this.staffNotifications.notifyVerificationSubmission({
           profileId: profile.id,
           profileCode: profile.profileCode,
@@ -422,7 +430,7 @@ export class MediaService {
           (photo) => photo.status === MediaReviewStatus.rejected,
         );
         if (!hasRejectedPhoto) {
-          this.invalidateMediaSummaryCache(userId);
+          await this.markVerificationSubmitted(profile.id, userId);
           void this.staffNotifications.notifyForeignPhoneSubmission({
             profileId: profile.id,
             profileCode: profile.profileCode,
@@ -441,6 +449,7 @@ export class MediaService {
     }
 
     if (profile.profileBiodataReviewStatus === MediaReviewStatus.pending) {
+      await this.markVerificationSubmitted(profile.id, userId);
       return {
         submitted: true,
         profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
@@ -463,13 +472,14 @@ export class MediaService {
       data: {
         profileBiodataReviewStatus: MediaReviewStatus.pending,
         profileBiodataReviewedAt: null,
+        profileBiodataReviewedById: null,
       },
       select: {
         profileBiodataReviewStatus: true,
       },
     });
 
-    this.invalidateMediaSummaryCache(userId);
+    await this.markVerificationSubmitted(profile.id, userId);
     void this.staffNotifications.notifyVerificationSubmission({
       profileId: profile.id,
       profileCode: profile.profileCode,
@@ -479,6 +489,14 @@ export class MediaService {
       submitted: true,
       profileBiodataReviewStatus: updated.profileBiodataReviewStatus,
     };
+  }
+
+  private async markVerificationSubmitted(profileId: string, userId: string) {
+    await this.prisma.profile.update({
+      where: { id: profileId },
+      data: { verificationSubmittedAt: new Date() },
+    });
+    this.invalidateMediaSummaryCache(userId);
   }
 
   private incompleteBiodataMessage(completionMissing: string[]): string {
@@ -684,6 +702,8 @@ export class MediaService {
       data: {
         isVerified: false,
         verifiedOnBehalf: false,
+        verifiedAt: null,
+        verifiedById: null,
         ...(subject === NidDocumentSubject.creator
           ? { creatorNidVerifiedAt: null }
           : { nidVerifiedAt: null }),

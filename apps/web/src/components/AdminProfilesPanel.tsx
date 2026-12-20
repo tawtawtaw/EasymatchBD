@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { isOtherGalleryPhoto, isStaffAssistedProfile } from "@easymatch/shared";
 import { AuthenticatedBlobImage } from "@/components/AuthenticatedBlobImage";
+import { OfficerPhotoPreview } from "@/components/OfficerPhotoPreview";
 import { AdminBiodataEditForm } from "@/components/AdminBiodataEditForm";
 import { VerificationProfileDetails } from "@/components/VerificationProfileDetails";
 import { VerificationAuditBiodataPdfButton } from "@/components/VerificationAuditBiodataPdfButton";
@@ -27,22 +28,33 @@ import { AdminMemberMembershipControls } from "@/components/AdminMemberMembershi
 import {
   OfficerInlineRejectionNote,
   OfficerSubmissionContext,
+  officerReviewLabel,
 } from "@/components/OfficerSubmissionContext";
 import {
   fetchVerificationBlob,
   officerNidUrl,
   officerPhotoUrl,
   removeOtherPhoto,
-  reviewNid,
-  reviewPhoto,
-  reviewProfileBiodata,
+  reviewVerificationBatch,
   type VerificationSubmission,
 } from "@/lib/verification";
+import {
+  draftHasDecisions,
+  draftToBatchPayload,
+  emptyVerificationReviewDraft,
+  stagedDecisionCount,
+  type StagedReviewDecision,
+  type VerificationReviewDraft,
+} from "@/lib/verification-review-draft";
 import {
   rejectionMessageForCategory,
   rejectionMessageForPhoto,
 } from "@/lib/verification-feedback";
 import { VerificationRejectDialog } from "@/components/VerificationRejectDialog";
+import {
+  VerificationFinishReviewBar,
+  VerificationStagedDecision,
+} from "@/components/VerificationFinishReviewBar";
 
 type MediaRejectTarget =
   | {
@@ -136,6 +148,7 @@ export function AdminProfilesPanel({
   const t = useTranslations("admin.profiles");
   const ts = useTranslations("staffProfile.fields");
   const tv = useTranslations("verification");
+  const tOfficer = useTranslations("verification.officerContext");
   const tc = useTranslations("common");
   const locale = useLocale();
 
@@ -174,6 +187,10 @@ export function AdminProfilesPanel({
   const [actingBiodataKey, setActingBiodataKey] = useState<string | null>(null);
   const [mediaRejectTarget, setMediaRejectTarget] =
     useState<MediaRejectTarget | null>(null);
+  const [reviewDraft, setReviewDraft] = useState<VerificationReviewDraft>(
+    emptyVerificationReviewDraft,
+  );
+  const [finishingReview, setFinishingReview] = useState(false);
   const [unpauseConfirming, setUnpauseConfirming] = useState(false);
   const [unpauseReason, setUnpauseReason] = useState("");
   const [unpauseBusy, setUnpauseBusy] = useState(false);
@@ -233,29 +250,27 @@ export function AdminProfilesPanel({
     );
   }
 
+  function confirmDiscardDraft() {
+    if (!draftHasDecisions(reviewDraft)) return true;
+    return window.confirm(tv("batchReview.discardConfirm"));
+  }
+
+  function stagePhoto(photoId: string, staged: StagedReviewDecision) {
+    setReviewDraft((current) => ({
+      ...current,
+      photos: { ...current.photos, [photoId]: staged },
+    }));
+    onError(null);
+    onMessage?.(null);
+  }
+
   async function handlePhotoReview(
     photoId: string,
     decision: "approved" | "rejected",
     officerMessage?: string,
   ) {
     if (!memberDetail || !canReviewMedia) return;
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token) return;
-
-    setActingPhotoId(photoId);
-    onError(null);
-    try {
-      await reviewPhoto(token, photoId, decision, officerMessage);
-      await refreshMemberDetail(memberDetail.profileId);
-      onMessage?.(
-        tv(decision === "approved" ? "photoApproved" : "photoRejected"),
-      );
-      void loadList();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Review failed");
-    } finally {
-      setActingPhotoId(null);
-    }
+    stagePhoto(photoId, { decision, officerMessage });
   }
 
   async function handleNidReview(
@@ -266,29 +281,12 @@ export function AdminProfilesPanel({
     if (!memberDetail || !canReviewMedia) return;
     const staffAssisted = isStaffAssistedProfile(memberDetail);
     if (decision === "approved" && staffAssisted && !canEditBiodata) return;
-
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token) return;
-
-    const actingKey = `nid-${subject}-${decision}`;
-    setActingNidKey(actingKey);
+    setReviewDraft((current) => ({
+      ...current,
+      nid: { ...current.nid, [subject]: { decision, officerMessage } },
+    }));
     onError(null);
-    try {
-      await reviewNid(
-        token,
-        memberDetail.profileId,
-        decision,
-        subject,
-        officerMessage,
-      );
-      await refreshMemberDetail(memberDetail.profileId);
-      onMessage?.(tv(decision === "approved" ? "nidApproved" : "nidRejected"));
-      void loadList();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Review failed");
-    } finally {
-      setActingNidKey(null);
-    }
+    onMessage?.(null);
   }
 
   async function handleBiodataReview(
@@ -298,29 +296,38 @@ export function AdminProfilesPanel({
     if (!memberDetail || !canReviewMedia) return;
     const staffAssisted = isStaffAssistedProfile(memberDetail);
     if (decision === "approved" && staffAssisted && !canEditBiodata) return;
+    setReviewDraft((current) => ({
+      ...current,
+      biodata: { decision, officerMessage },
+    }));
+    onError(null);
+    onMessage?.(null);
+  }
 
+  async function handleFinishReview() {
+    if (!memberDetail || !canReviewMedia) return;
+    if (!draftHasDecisions(reviewDraft)) {
+      onError(tv("batchReview.needDecision"));
+      return;
+    }
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
     if (!token) return;
-
-    const actingKey = `biodata-${decision}`;
-    setActingBiodataKey(actingKey);
+    setFinishingReview(true);
     onError(null);
     try {
-      await reviewProfileBiodata(
+      await reviewVerificationBatch(
         token,
         memberDetail.profileId,
-        decision,
-        officerMessage,
+        draftToBatchPayload(reviewDraft),
       );
+      setReviewDraft(emptyVerificationReviewDraft());
       await refreshMemberDetail(memberDetail.profileId);
-      onMessage?.(
-        tv(decision === "approved" ? "biodataApproved" : "biodataRejected"),
-      );
+      onMessage?.(tv("batchReview.finished"));
       void loadList();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Review failed");
     } finally {
-      setActingBiodataKey(null);
+      setFinishingReview(false);
     }
   }
 
@@ -344,16 +351,34 @@ export function AdminProfilesPanel({
     }
   }
 
-  async function handleRemoveOtherPhoto(photoId: string) {
-    if (!memberDetail || !canEditBiodata) return;
+  async function handleRemoveOtherPhoto(
+    photoId: string,
+    kind: "other" | "family" = "other",
+  ) {
+    if (!memberDetail || !canReviewMedia) return;
     const token = localStorage.getItem(AUTH_TOKEN_KEY);
     if (!token) return;
-    if (!window.confirm(tv("removeOtherPhotoConfirm"))) return;
+    if (
+      !window.confirm(
+        tv(
+          kind === "family"
+            ? "removeFamilyPhotoConfirm"
+            : "removeOtherPhotoConfirm",
+        ),
+      )
+    ) {
+      return;
+    }
 
     setRemovingPhotoId(photoId);
     onError(null);
     try {
       await removeOtherPhoto(token, photoId);
+      setReviewDraft((current) => {
+        const nextPhotos = { ...current.photos };
+        delete nextPhotos[photoId];
+        return { ...current, photos: nextPhotos };
+      });
       await refreshMemberDetail(memberDetail.profileId);
       onMessage?.(tv("photoRemoved"));
     } catch (err) {
@@ -459,11 +484,13 @@ export function AdminProfilesPanel({
   ]);
 
   function applyStatusFilter(next: AdminMemberLifecycleStatus | "all") {
+    if (!confirmDiscardDraft()) return;
     setStatusFilter((current) => (current === next ? "all" : next));
     setPage(1);
     setSelected(null);
     setMemberDetail(null);
     setStaffDetail(null);
+    setReviewDraft(emptyVerificationReviewDraft());
     if (next !== "all" && next !== "inactive") {
       setKind("member");
     }
@@ -481,6 +508,7 @@ export function AdminProfilesPanel({
       setSelected(item);
       setMemberDetail(null);
       setStaffDetail(null);
+      setReviewDraft(emptyVerificationReviewDraft());
       setDetailLoading(true);
       setDeletionFeedback(null);
       setDeleteConfirming(false);
@@ -762,10 +790,12 @@ export function AdminProfilesPanel({
               key={value}
               type="button"
               onClick={() => {
+                if (!confirmDiscardDraft()) return;
                 setKind(value);
                 setStatusFilter("all");
                 setPage(1);
                 setSelected(null);
+                setReviewDraft(emptyVerificationReviewDraft());
               }}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
                 kind === value && statusFilter === "all"
@@ -893,9 +923,11 @@ export function AdminProfilesPanel({
           className="mt-4 flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!confirmDiscardDraft()) return;
             setPage(1);
             setAppliedSearch(search.trim());
             setSelected(null);
+            setReviewDraft(emptyVerificationReviewDraft());
           }}
         >
           <input
@@ -922,7 +954,15 @@ export function AdminProfilesPanel({
               <li key={item.userId}>
                 <button
                   type="button"
-                  onClick={() => void loadDetail(item)}
+                  onClick={() => {
+                    if (
+                      selected?.userId !== item.userId &&
+                      !confirmDiscardDraft()
+                    ) {
+                      return;
+                    }
+                    void loadDetail(item);
+                  }}
                   className={`w-full px-2 py-3 text-left transition hover:bg-zinc-50 ${
                     selected?.userId === item.userId ? "bg-rose-50" : ""
                   }`}
@@ -1125,6 +1165,10 @@ export function AdminProfilesPanel({
               createdAt={memberDetail.createdAt}
               updatedAt={memberDetail.updatedAt}
               profileBiodataReviewedAt={memberDetail.profileBiodataReviewedAt}
+              profileBiodataReviewedBy={memberDetail.profileBiodataReviewedBy}
+              verifiedAt={memberDetail.verifiedAt}
+              verifiedBy={memberDetail.verifiedBy}
+              isVerified={memberDetail.isVerified}
               consentedAt={memberDetail.consentedAt}
               verificationFeedback={memberDetail.verificationFeedback}
             />
@@ -1183,6 +1227,17 @@ export function AdminProfilesPanel({
                     ? tv("phoneVerifiedYes")
                     : tv("phoneVerifiedNo")}
                 </dd>
+                {memberDetail.phoneReviewedAt || memberDetail.phoneReviewedBy ? (
+                  <p className="mt-1 text-xs font-medium text-zinc-600">
+                    {officerReviewLabel(
+                      locale,
+                      memberDetail.phoneReviewedAt ??
+                        memberDetail.phoneVerifiedAt,
+                      memberDetail.phoneReviewedBy,
+                      tOfficer,
+                    )}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <dt className="text-zinc-500">{t("phoneReviewLabel")}</dt>
@@ -1283,6 +1338,10 @@ export function AdminProfilesPanel({
                   !isStaffAssistedProfile(memberDetail) || canEditBiodata
                 }
                 dropdowns={dropdowns}
+                stagedBiodata={reviewDraft.biodata}
+                onUndoBiodataStage={() =>
+                  setReviewDraft((current) => ({ ...current, biodata: null }))
+                }
               />
             ) : null}
 
@@ -1303,8 +1362,9 @@ export function AdminProfilesPanel({
                 </h3>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">
                   {memberDetail.photos.map((photo) => {
+                    const isGalleryPhoto = photo.type === "gallery";
                     const isOtherPhoto =
-                      photo.type === "gallery" && isOtherGalleryPhoto(photo);
+                      isGalleryPhoto && isOtherGalleryPhoto(photo);
                     const photoLabel =
                       photo.type === "primary"
                         ? tv("primaryPhoto")
@@ -1321,7 +1381,7 @@ export function AdminProfilesPanel({
                         className="rounded-xl border border-zinc-200 p-3"
                       >
                         {photo.mimeType.startsWith("image/") && (
-                          <AuthenticatedBlobImage
+                          <OfficerPhotoPreview
                             token={localStorage.getItem(AUTH_TOKEN_KEY) ?? ""}
                             path={officerPhotoUrl(
                               memberDetail.profileId,
@@ -1330,7 +1390,6 @@ export function AdminProfilesPanel({
                             )}
                             alt={photoLabel}
                             fetchBlob={fetchVerificationBlob}
-                            className="mb-3 aspect-square w-full rounded-lg border border-zinc-200 object-cover"
                           />
                         )}
                         <div className="flex flex-wrap items-center gap-2">
@@ -1350,6 +1409,17 @@ export function AdminProfilesPanel({
                             })}
                           </p>
                         ) : null}
+                        {photo.status !== "pending" &&
+                        (photo.reviewedAt || photo.reviewedBy) ? (
+                          <p className="text-xs text-zinc-500">
+                            {officerReviewLabel(
+                              locale,
+                              photo.reviewedAt,
+                              photo.reviewedBy,
+                              tOfficer,
+                            )}
+                          </p>
+                        ) : null}
                         {photo.status === "rejected" ? (
                           <OfficerInlineRejectionNote
                             message={rejectionMessageForPhoto(
@@ -1359,10 +1429,32 @@ export function AdminProfilesPanel({
                             )}
                           />
                         ) : null}
-                        {(canReviewMedia && photo.status === "pending") ||
-                        (canEditBiodata && isOtherPhoto) ? (
+                        {canReviewMedia &&
+                        photo.status === "pending" &&
+                        reviewDraft.photos[photo.id] ? (
+                          <VerificationStagedDecision
+                            decision={reviewDraft.photos[photo.id].decision}
+                            officerMessage={
+                              reviewDraft.photos[photo.id].officerMessage
+                            }
+                            disabled={finishingReview}
+                            onUndo={() =>
+                              setReviewDraft((current) => {
+                                const nextPhotos = { ...current.photos };
+                                delete nextPhotos[photo.id];
+                                return { ...current, photos: nextPhotos };
+                              })
+                            }
+                          />
+                        ) : null}
+                        {(canReviewMedia &&
+                          photo.status === "pending" &&
+                          !reviewDraft.photos[photo.id]) ||
+                        (canReviewMedia && isGalleryPhoto) ? (
                           <div className="mt-3 flex flex-wrap gap-2">
-                            {canReviewMedia && photo.status === "pending" ? (
+                            {canReviewMedia &&
+                            photo.status === "pending" &&
+                            !reviewDraft.photos[photo.id] ? (
                               <>
                                 {memberDetail.profileBiodataReviewStatus ===
                                   "pending" ||
@@ -1370,7 +1462,7 @@ export function AdminProfilesPanel({
                                   "approved" ? (
                                   <button
                                     type="button"
-                                    disabled={busy}
+                                    disabled={busy || finishingReview}
                                     onClick={() =>
                                       void handlePhotoReview(
                                         photo.id,
@@ -1384,7 +1476,7 @@ export function AdminProfilesPanel({
                                 ) : null}
                                 <button
                                   type="button"
-                                  disabled={busy}
+                                  disabled={busy || finishingReview}
                                   onClick={() =>
                                     setMediaRejectTarget({
                                       kind: "photo",
@@ -1402,12 +1494,15 @@ export function AdminProfilesPanel({
                                 </button>
                               </>
                             ) : null}
-                            {canEditBiodata && isOtherPhoto ? (
+                            {canReviewMedia && isGalleryPhoto ? (
                               <button
                                 type="button"
                                 disabled={busy}
                                 onClick={() =>
-                                  void handleRemoveOtherPhoto(photo.id)
+                                  void handleRemoveOtherPhoto(
+                                    photo.id,
+                                    isOtherPhoto ? "other" : "family",
+                                  )
                                 }
                                 className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
                               >
@@ -1546,13 +1641,14 @@ export function AdminProfilesPanel({
                                 ).toLocaleString(),
                               })}
                             </p>
-                            {doc.reviewedAt ? (
+                            {doc.reviewedAt || doc.reviewedBy ? (
                               <p className="text-xs text-zinc-500">
-                                {tv("officerContext.reviewedAt", {
-                                  date: new Date(
-                                    doc.reviewedAt,
-                                  ).toLocaleString(),
-                                })}
+                                {officerReviewLabel(
+                                  locale,
+                                  doc.reviewedAt,
+                                  doc.reviewedBy,
+                                  tOfficer,
+                                )}
                               </p>
                             ) : null}
                           </div>
@@ -1564,15 +1660,30 @@ export function AdminProfilesPanel({
                         message={rejectionMessageForCategory(
                           memberDetail.verificationFeedback,
                           "nid",
+                          { nidSubject: subject },
                         )}
                       />
                     ) : null}
                     {canReviewMedia && readyForReview && !verifiedAt ? (
+                      reviewDraft.nid[subject] ? (
+                        <VerificationStagedDecision
+                          decision={reviewDraft.nid[subject]!.decision}
+                          officerMessage={reviewDraft.nid[subject]!.officerMessage}
+                          disabled={finishingReview}
+                          onUndo={() =>
+                            setReviewDraft((current) => {
+                              const nextNid = { ...current.nid };
+                              delete nextNid[subject];
+                              return { ...current, nid: nextNid };
+                            })
+                          }
+                        />
+                      ) : (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {canApproveNid ? (
                           <button
                             type="button"
-                            disabled={nidBusy}
+                            disabled={nidBusy || finishingReview}
                             onClick={() =>
                               void handleNidReview(subject, "approved")
                             }
@@ -1587,7 +1698,7 @@ export function AdminProfilesPanel({
                         ) : null}
                         <button
                           type="button"
-                          disabled={nidBusy}
+                          disabled={nidBusy || finishingReview}
                           onClick={() =>
                             setMediaRejectTarget({ kind: "nid", subject })
                           }
@@ -1596,10 +1707,20 @@ export function AdminProfilesPanel({
                           {tv("rejectNid")}
                         </button>
                       </div>
+                      )
                     ) : null}
                   </section>
                 );
               })}
+
+            {canReviewMedia && !editingBiodata ? (
+              <VerificationFinishReviewBar
+                stagedCount={stagedDecisionCount(reviewDraft)}
+                submitting={finishingReview}
+                onFinish={() => void handleFinishReview()}
+                onDiscard={() => setReviewDraft(emptyVerificationReviewDraft())}
+              />
+            ) : null}
 
             {renderDeletionRequest()}
           </div>

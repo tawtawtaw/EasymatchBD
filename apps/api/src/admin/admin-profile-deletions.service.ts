@@ -465,6 +465,7 @@ export class AdminProfileDeletionsService implements OnModuleInit {
       data: {
         profileBiodataReviewStatus: null,
         profileBiodataReviewedAt: null,
+        profileBiodataReviewedById: null,
       },
     });
   }

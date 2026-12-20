@@ -125,6 +125,16 @@ export function isProfileBiodataComplete(input: {
   return biodataGaps.length === 0 || percent >= 100;
 }
 
+export function memberIsVerified(input: {
+  sessionVerified?: boolean | null;
+  profileVerified?: boolean | null;
+  userVerified?: boolean | null;
+}): boolean {
+  return Boolean(
+    input.sessionVerified ?? input.profileVerified ?? input.userVerified,
+  );
+}
+
 export function mainTabInitialRoute(isVerified: boolean): "Home" | "Discovery" {
   return isVerified ? "Home" : "Discovery";
 }

@@ -35,6 +35,7 @@ import {
 } from '../storage/photo-cache-headers';
 import { MAX_NID_BYTES, MAX_PHOTO_BYTES } from '../storage/storage.constants';
 import { CreateStaffAssistedDto } from './dto/create-staff-assisted.dto';
+import { ReviewBatchDto } from './dto/review-batch.dto';
 import { ReviewDecisionDto } from './dto/review-decision.dto';
 import { ReviewPhoneDto } from './dto/review-phone.dto';
 import { StaffAssistedService } from './staff-assisted.service';
@@ -66,6 +67,7 @@ export class VerificationController {
 
   @Post('users/:userId/phone/review')
   reviewPhone(
+    @CurrentUser() user: AuthUser,
     @Param('userId') userId: string,
     @Body() dto: ReviewPhoneDto,
   ) {
@@ -73,6 +75,7 @@ export class VerificationController {
       userId,
       dto.decision,
       dto.officerMessage,
+      { reviewerId: user.id },
     );
   }
 
@@ -206,6 +209,7 @@ export class VerificationController {
 
   @Post('photos/:photoId/review')
   async reviewPhoto(
+    @CurrentUser() user: AuthUser,
     @Param('photoId') photoId: string,
     @Body() dto: ReviewDecisionDto,
   ) {
@@ -214,6 +218,7 @@ export class VerificationController {
       photoId,
       dto.decision,
       dto.officerMessage,
+      { reviewerId: user.id },
     );
   }
 
@@ -239,7 +244,31 @@ export class VerificationController {
       dto.decision,
       this.parseNidSubject(subject),
       dto.officerMessage,
+      { reviewerId: user.id },
     );
+  }
+
+  @Post('profiles/:profileId/review-batch')
+  async reviewBatch(
+    @CurrentUser() user: AuthUser,
+    @Param('profileId') profileId: string,
+    @Body() dto: ReviewBatchDto,
+  ) {
+    if (dto.biodata) {
+      await this.staffAssisted.assertAdminCanApprove(
+        user,
+        profileId,
+        dto.biodata.decision,
+      );
+    }
+    for (const item of dto.nid ?? []) {
+      await this.staffAssisted.assertAdminCanApprove(
+        user,
+        profileId,
+        item.decision,
+      );
+    }
+    return this.verificationService.reviewBatch(profileId, dto, user.id);
   }
 
   @Post('profiles/:profileId/biodata/review')
@@ -257,6 +286,7 @@ export class VerificationController {
       profileId,
       dto.decision,
       dto.officerMessage,
+      { reviewerId: user.id },
     );
   }
 

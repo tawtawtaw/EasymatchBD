@@ -100,29 +100,39 @@ export function requiredNidStatus(media: ProfileMedia): NidStatus | null {
     : media.nidStatus;
 }
 
-export function memberHadNidRejection(media: ProfileMedia) {
-  if (
-    media.verificationFeedback?.alerts.some(
-      (alert) => alert.alertType === "nid_rejected",
-    )
-  ) {
-    return true;
-  }
+function uploadedAfterSubmit(
+  uploadedAt: string | null | undefined,
+  submittedAt: string | null | undefined,
+) {
+  if (!uploadedAt || !submittedAt) return false;
+  return new Date(uploadedAt).getTime() > new Date(submittedAt).getTime();
+}
 
-  return media.verificationFeedback?.summary.some(
-    (item) => item.category === "nid" && item.needsAction,
-  ) ?? false;
+/** Photo or NID replaced after the last Submit/Resubmit still needs the member to resubmit. */
+export function packageAwaitingMemberResubmit(media: ProfileMedia) {
+  if (media.verificationFeedback?.awaitingResubmit) return true;
+  const submittedAt = media.verificationSubmittedAt;
+  if (!submittedAt) return false;
+
+  const newerPendingPhoto = media.photos.some(
+    (photo) =>
+      photo.status === "pending" &&
+      uploadedAfterSubmit(photo.createdAt, submittedAt),
+  );
+  if (newerPendingPhoto) return true;
+
+  return media.nidDocuments.some(
+    (doc) =>
+      doc.status === "pending" &&
+      uploadedAfterSubmit(doc.submittedAt, submittedAt),
+  );
 }
 
 export function nidNeedsResubmit(media: ProfileMedia) {
   const status = requiredNidStatus(media);
   if (status === "rejected") return true;
   if (status !== "pending") return false;
-
-  return (
-    memberHadNidRejection(media) ||
-    media.profileBiodataReviewStatus === "approved"
-  );
+  return packageAwaitingMemberResubmit(media);
 }
 
 export function isAwaitingForeignPhoneReview(media: ProfileMedia) {
@@ -149,7 +159,9 @@ export function computeVerificationSubmitState(
   const canResubmit =
     packageComplete &&
     !nidRejected &&
-    (biodataRejected || nidNeedsResubmit(media));
+    (biodataRejected ||
+      nidNeedsResubmit(media) ||
+      packageAwaitingMemberResubmit(media));
   const canSubmitVerifiedAmendment =
     Boolean(options?.biodataComplete) &&
     packageComplete &&

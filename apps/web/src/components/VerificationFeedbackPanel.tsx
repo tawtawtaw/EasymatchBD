@@ -3,7 +3,9 @@
 import { useTranslations } from "next-intl";
 import type { VerificationFeedback } from "@/lib/media";
 import {
+  isOnBehalfFeedback,
   rejectionMessageForSummaryItem,
+  verificationAlertLabelKey,
 } from "@/lib/verification-feedback";
 
 function statusIcon(status: string) {
@@ -93,12 +95,15 @@ export function VerificationFeedbackPanel({
 }) {
   const t = useTranslations("profile.media");
   const unreadAlerts = feedback.alerts.filter((alert) => !alert.readAt);
+  const onBehalf = isOnBehalfFeedback(feedback);
   const itemsNeedingMemberAction = feedback.summary.filter(
     (item) => item.needsAction || item.status === "not_submitted",
   );
-  const pendingReviewItems = feedback.summary.filter(
-    (item) => item.status === "pending" && !item.needsAction,
-  );
+  const pendingReviewItems = feedback.awaitingResubmit
+    ? []
+    : feedback.summary.filter(
+        (item) => item.status === "pending" && !item.needsAction,
+      );
   const showPanel =
     unreadAlerts.length > 0 ||
     (!feedback.isFullyVerified &&
@@ -140,7 +145,7 @@ export function VerificationFeedbackPanel({
                 key={alert.id}
                 className={`rounded-lg border px-3 py-2 text-sm ${alertBoxClass(alert.alertType)}`}
               >
-                <p>{t(`alerts.${alert.alertType}`)}</p>
+                <p>{t(`alerts.${verificationAlertLabelKey(alert, onBehalf)}`)}</p>
                 {alert.officerMessage?.trim() ? (
                   <div className="mt-2 rounded-md border border-red-200/70 bg-white/70 px-3 py-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-red-900/80">

@@ -17,6 +17,8 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useMemo } from "react";
 import { OfficerInlineRejectionNote } from "@/components/OfficerSubmissionContext";
+import { VerificationStagedDecision } from "@/components/VerificationFinishReviewBar";
+import type { StagedReviewDecision } from "@/lib/verification-review-draft";
 import type { DropdownMap } from "@/lib/api";
 import {
   createFieldOptionResolver,
@@ -279,6 +281,8 @@ export function VerificationProfileDetails({
   readOnly = false,
   canApprove = true,
   dropdowns = {},
+  stagedBiodata = null,
+  onUndoBiodataStage,
 }: {
   submission: VerificationSubmission;
   acting: string | null;
@@ -291,6 +295,8 @@ export function VerificationProfileDetails({
   /** When false, approve is hidden (e.g. VO on staff-assisted profiles). Reject still allowed. */
   canApprove?: boolean;
   dropdowns?: DropdownMap;
+  stagedBiodata?: StagedReviewDecision | null;
+  onUndoBiodataStage?: () => void;
 }) {
   const t = useTranslations("verification");
   const tf = useTranslations("profile.fields");
@@ -1080,30 +1086,39 @@ export function VerificationProfileDetails({
               {t("staffAssisted.adminApproveOnly")}
             </p>
           ) : null}
-          <div className="mt-4 flex flex-wrap gap-2">
-            {canApprove ? (
+          {stagedBiodata ? (
+            <VerificationStagedDecision
+              decision={stagedBiodata.decision}
+              officerMessage={stagedBiodata.officerMessage}
+              disabled={acting?.startsWith("biodata-") ?? false}
+              onUndo={() => onUndoBiodataStage?.()}
+            />
+          ) : (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {canApprove ? (
+                <button
+                  type="button"
+                  disabled={acting?.startsWith("biodata-") ?? false}
+                  onClick={() => onBiodataReview("approved")}
+                  className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {t("approveBiodata")}
+                </button>
+              ) : null}
               <button
                 type="button"
                 disabled={acting?.startsWith("biodata-") ?? false}
-                onClick={() => onBiodataReview("approved")}
-                className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                onClick={() =>
+                  onRequestBiodataReject
+                    ? onRequestBiodataReject()
+                    : onBiodataReview("rejected")
+                }
+                className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
               >
-                {t("approveBiodata")}
+                {t("rejectBiodata")}
               </button>
-            ) : null}
-            <button
-              type="button"
-              disabled={acting?.startsWith("biodata-") ?? false}
-              onClick={() =>
-                onRequestBiodataReject
-                  ? onRequestBiodataReject()
-                  : onBiodataReview("rejected")
-              }
-              className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
-            >
-              {t("rejectBiodata")}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       )}
 

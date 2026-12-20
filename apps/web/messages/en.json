@@ -31,7 +31,8 @@
     "consultant": "Consultant",
     "notifications": "Notifications",
     "markAllRead": "Mark all read",
-    "noNotifications": "No notifications yet"
+    "noNotifications": "No notifications yet",
+    "notificationsUpdateFailed": "Could not update notifications. Try again."
   },
   "marketingBanner": {
     "learnMore": "Learn more"
@@ -1167,6 +1168,8 @@
       "submitMissing": "Please upload before submitting: {items}",
       "biodataIncomplete": "required biodata sections",
       "submitRejectedNid": "Your NID was rejected. Re-upload front and back NID images before resubmitting.",
+      "submitRejectedCreatorNid": "Your NID (profile creator) was rejected. Re-upload front and back images before resubmitting.",
+      "submitRejectedMemberNid": "The member's NID was rejected. Re-upload front and back images before resubmitting.",
       "submitNotQueued": "Your submission was not queued. Re-upload any rejected documents and try again.",
       "biodataReviewLabel": "Profile biodata review",
       "biodataStatus": {
@@ -1188,6 +1191,8 @@
       "summaryLabels": {
         "biodata": "Profile biodata",
         "nid": "NID documents",
+        "creatorNid": "Your NID (profile creator)",
+        "memberNid": "Member NID",
         "foreignPhone": "Foreign mobile number",
         "photoPrimary": "Passport-size photo",
         "photoGallery": "Your other or family photo"
@@ -1201,6 +1206,8 @@
       "actionRequired": {
         "biodata": "Update your profile details to match your NID (especially name and date of birth), then open Photos & Verification and resubmit.",
         "nid": "Upload clearer NID front and back images, then resubmit for verification.",
+        "creatorNid": "Upload clearer front and back images of your own NID (profile creator), then resubmit for verification.",
+        "memberNid": "Upload clearer front and back images of the member's NID, then resubmit for verification.",
         "foreignPhone": "Save a valid contact mobile (overseas or Bangladesh +880) on Photos & Verification. An officer must approve it before your profile is fully verified.",
         "photoPrimary": "Replace your passport-size photo with a clear image (plain background, face visible), then wait for review or resubmit.",
         "photoGallery": "Remove or replace your other or family photo with a suitable image."
@@ -1210,6 +1217,10 @@
         "biodata_rejected": "Your profile biodata was rejected. Update your details to match your NID, then resubmit from Photos & Verification.",
         "nid_approved": "Your NID documents were approved.",
         "nid_rejected": "Your NID documents were rejected. Upload clearer front and back images and resubmit.",
+        "nid_approved_creator": "Your NID (profile creator) was approved.",
+        "nid_rejected_creator": "Your NID (profile creator) was rejected. Upload clearer front and back images and resubmit.",
+        "nid_approved_member": "The member's NID documents were approved.",
+        "nid_rejected_member": "The member's NID documents were rejected. Upload clearer front and back images and resubmit.",
         "photo_approved_primary": "Your passport-size photo was approved.",
         "photo_approved_gallery": "Your other or family photo was approved.",
         "photo_rejected_primary": "Your passport-size photo was rejected. Upload a clearer passport-size photo.",
@@ -1540,7 +1551,7 @@
   },
   "verification": {
     "title": "Verification portal",
-    "subtitle": "Review profile biodata, photos, and NID documents as separate steps.",
+    "subtitle": "Mark biodata, photos, and NID, then finish the review once. The member is notified after you finish.",
     "accessDenied": "Access denied",
     "accessDeniedHint": "This area is only for verification officers and administrators. Sign in with an authorized mobile number.",
     "queueCount": "{count} pending",
@@ -1673,18 +1684,34 @@
     "pendingPhotos": "{count} photo(s)",
     "nidPending": "NID pending",
     "photosSection": "Profile photos",
+    "viewFullPhoto": "Tap to view the full photo",
+    "closeFullPhoto": "Close",
     "noPhotos": "No photos uploaded.",
     "primaryPhoto": "Main photo",
     "otherPhoto": "Your other photo",
     "familyPhoto": "Family photo",
     "approve": "Approve",
     "reject": "Reject",
+    "batchReview": {
+      "hint": "Mark each item, then finish the review. The member is notified only after you finish.",
+      "count": "{count} decision(s) ready to save",
+      "needDecision": "Approve or reject at least one item, then finish the review.",
+      "finish": "Finish review",
+      "finishing": "Saving review…",
+      "discard": "Clear marks",
+      "discardConfirm": "You have unsaved review decisions. Leave this profile and discard them?",
+      "finished": "Review saved. Rejected items were sent to the member in one notice.",
+      "stagedApproved": "Marked approved — finish the review to save",
+      "stagedRejected": "Marked rejected — finish the review to save",
+      "undo": "Undo mark"
+    },
     "approveAfterSubmit": "Not submitted yet — approve photos and NID after the member submits the profile. You can still reject.",
     "remove": "Remove",
     "photoApproved": "Photo approved.",
     "photoRejected": "Photo rejected.",
-    "photoRemoved": "Your other photo was removed.",
+    "photoRemoved": "Photo removed.",
     "removeOtherPhotoConfirm": "Remove this “your other” photo from the profile? This cannot be undone.",
+    "removeFamilyPhotoConfirm": "Remove this family photo from the profile? This cannot be undone.",
     "rejectDialog": {
       "label": "Explanation for the member",
       "placeholder": "Describe what needs to be corrected or why this was rejected…",
@@ -1711,13 +1738,18 @@
       "createdAt": "Profile created",
       "updatedAt": "Last updated",
       "biodataReviewedAt": "Biodata last reviewed",
+      "verifiedAt": "Profile verified",
       "consentedAt": "Consent recorded",
       "rejectionNotesTitle": "Officer rejection notes",
       "rejectionNotesHint": "Reasons previously given when rejecting parts of this submission.",
       "inlineRejectionLabel": "Officer reason",
       "uploadedAt": "Uploaded {date}",
       "submittedAt": "Submitted {date}",
-      "reviewedAt": "Reviewed {date}"
+      "reviewedAt": "Reviewed {date}",
+      "reviewedBy": "Reviewed {date} by {name}",
+      "verifiedBy": "Verified {date} by {name}",
+      "roleOfficer": "Verification officer",
+      "roleAdmin": "Admin"
     },
     "nidSection": "NID documents",
     "nidVerified": "NID verified",

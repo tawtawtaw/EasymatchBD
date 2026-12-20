@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   isOnBehalfProfile,
   isProfileFullyVerified,
+  packageAwaitingMemberResubmit,
   requiresAbroadPhoneReview,
   type AbroadPhoneUserFields,
 } from './verification-status';
@@ -33,10 +34,20 @@ type FeedbackProfile = Pick<
   | 'creatorNidVerifiedAt'
   | 'creationMode'
   | 'isVerified'
+  | 'verificationSubmittedAt'
 > & {
   identityDocumentKind?: Profile['identityDocumentKind'] | null;
-  photos: Pick<ProfilePhoto, 'id' | 'type' | 'status'>[];
-  nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
+  photos: Array<
+    Pick<ProfilePhoto, 'id' | 'type' | 'status'> & {
+      createdAt?: Date | string | null;
+    }
+  >;
+  nidDocuments: Array<
+    Pick<NidDocument, 'side' | 'status' | 'subject'> & {
+      submittedAt?: Date | string | null;
+      createdAt?: Date | string | null;
+    }
+  >;
   user?: AbroadPhoneUserFields | null;
 };
 
@@ -132,6 +143,8 @@ export class VerificationAlertsService {
       unreadCount,
       summary: profile ? this.buildSummary(profile) : [],
       isFullyVerified: profile ? isProfileFullyVerified(profile) : false,
+      creationMode: profile?.creationMode ?? null,
+      awaitingResubmit: profile ? packageAwaitingMemberResubmit(profile) : false,
     };
   }
 
@@ -160,12 +173,46 @@ export class VerificationAlertsService {
       needsAction: profile.profileBiodataReviewStatus === MediaReviewStatus.rejected,
     });
 
-    items.push({
-      category: 'nid',
-      labelKey: 'nid',
-      status: this.mapNidStatus(profile),
-      needsAction: this.mapNidStatus(profile) === 'rejected',
-    });
+    if (isOnBehalfProfile(profile)) {
+      const creatorStatus = this.mapNidStatus(
+        profile,
+        NidDocumentSubject.creator,
+      );
+      items.push({
+        category: 'nid',
+        labelKey: 'creatorNid',
+        status: creatorStatus,
+        needsAction: creatorStatus === 'rejected',
+      });
+
+      const memberDocs = profile.nidDocuments.filter(
+        (doc) => doc.subject === NidDocumentSubject.member,
+      );
+      const memberStatus = this.mapNidStatus(
+        profile,
+        NidDocumentSubject.member,
+      );
+      if (
+        memberDocs.length > 0 ||
+        profile.nidVerifiedAt ||
+        memberStatus === 'rejected'
+      ) {
+        items.push({
+          category: 'nid',
+          labelKey: 'memberNid',
+          status: memberStatus,
+          needsAction: memberStatus === 'rejected',
+        });
+      }
+    } else {
+      const nidStatus = this.mapNidStatus(profile, NidDocumentSubject.member);
+      items.push({
+        category: 'nid',
+        labelKey: 'nid',
+        status: nidStatus,
+        needsAction: nidStatus === 'rejected',
+      });
+    }
 
     if (requiresAbroadPhoneReview(profile.user)) {
       const phoneStatus = this.mapPhoneStatus(profile.user);
@@ -246,14 +293,12 @@ export class VerificationAlertsService {
       identityDocumentKind?: Profile['identityDocumentKind'] | null;
       nidDocuments: Pick<NidDocument, 'side' | 'status' | 'subject'>[];
     },
+    subject: NidDocumentSubject,
   ): VerificationSummaryItem['status'] {
-    const onBehalf = isOnBehalfProfile(profile);
-    const subject = onBehalf
-      ? NidDocumentSubject.creator
-      : NidDocumentSubject.member;
-    const verifiedAt = onBehalf
-      ? profile.creatorNidVerifiedAt
-      : profile.nidVerifiedAt;
+    const verifiedAt =
+      subject === NidDocumentSubject.creator
+        ? profile.creatorNidVerifiedAt
+        : profile.nidVerifiedAt;
     const scoped = profile.nidDocuments.filter((doc) => doc.subject === subject);
     const needsBack = profile.identityDocumentKind !== 'passport';
 

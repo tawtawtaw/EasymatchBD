@@ -95,7 +95,6 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
               copy={mediaCopy}
               feedback={verificationFeedback}
               compact
-              hideAlertHistory
             />
           </View>
         ) : null}

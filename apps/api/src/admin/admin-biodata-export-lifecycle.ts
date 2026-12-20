@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import {
   hasSubmittedVerificationPackage,
   isVerificationPackageComplete,
+  packageAwaitingMemberResubmit,
 } from '../verification/verification-status';
 import {
   buildPublicBrowseProfileWhere,
@@ -222,11 +223,18 @@ export type ExportLifecycleProfile = {
   nidVerifiedAt: Date | null;
   creatorNidVerifiedAt: Date | null;
   profileBiodataReviewStatus: MediaReviewStatus | null;
-  photos: { type: ProfilePhotoType; status: MediaReviewStatus }[];
+  verificationSubmittedAt?: Date | string | null;
+  photos: {
+    type: ProfilePhotoType;
+    status: MediaReviewStatus;
+    createdAt?: Date | string | null;
+  }[];
   nidDocuments: {
     side: NidDocumentSide;
     subject: NidDocumentSubject;
     status: MediaReviewStatus;
+    submittedAt?: Date | string | null;
+    createdAt?: Date | string | null;
   }[];
   user: {
     isActive: boolean;
@@ -273,6 +281,7 @@ function hasPendingReviewWork(profile: ExportLifecycleProfile): boolean {
     nidVerifiedAt: profile.nidVerifiedAt,
     creatorNidVerifiedAt: profile.creatorNidVerifiedAt,
     profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+    verificationSubmittedAt: profile.verificationSubmittedAt,
     identityDocumentKind: profile.identityDocumentKind,
     photos: profile.photos,
     nidDocuments: profile.nidDocuments,
@@ -286,7 +295,8 @@ function hasPendingReviewWork(profile: ExportLifecycleProfile): boolean {
 
   if (
     !isVerificationPackageComplete(packageProfile) ||
-    !hasSubmittedVerificationPackage(packageProfile)
+    !hasSubmittedVerificationPackage(packageProfile) ||
+    packageAwaitingMemberResubmit(packageProfile)
   ) {
     return false;
   }

@@ -16,6 +16,7 @@ import { API_BASE_URL } from "../services/api/client";
 import { enablePushNotificationsOnLogin } from "../services/push-notifications";
 import { flushPendingIncomingCallNavigation, hasPendingIncomingCallNavigation, subscribeIncomingCallNavigation } from "../services/incoming-call-navigation";
 import { tNavigation } from "../i18n/messages";
+import { mainTabInitialRoute, memberIsVerified } from "../lib/member-onboarding";
 import { colors } from "../theme/colors";
 import { publishActiveRoute } from "./active-route";
 import { AuthNavigator } from "./AuthNavigator";
@@ -27,12 +28,31 @@ import { appStackScreenOptions } from "./stackOptions";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+function MainScreen() {
+  const sessionVerified = useAuthStore((s) => s.session?.isVerified);
+  const profileVerified = useAuthStore((s) => s.user?.profile?.isVerified);
+  const userVerified = useAuthStore((s) => s.user?.isVerified);
+
+  return (
+    <MainAppShell>
+      <MainTabs
+        initialRouteName={mainTabInitialRoute(
+          memberIsVerified({
+            sessionVerified,
+            profileVerified,
+            userVerified,
+          }),
+        )}
+      />
+    </MainAppShell>
+  );
+}
+
 export function AppNavigator() {
   const isBootstrapping = useAuthStore((s) => s.isBootstrapping);
   const skipBootstrap = useAuthStore((s) => s.skipBootstrap);
   const user = useAuthStore((s) => s.user);
   const userId = useAuthStore((s) => s.user?.id);
-  const session = useAuthStore((s) => s.session);
   const locale = useLocaleStore((s) => s.locale);
   const nav = tNavigation(locale);
   const onboardingPhase = useOnboardingStore((s) => s.phase);
@@ -143,17 +163,7 @@ export function AppNavigator() {
             <Stack.Screen name="Onboarding" component={OnboardingStack} />
           ) : (
             <>
-              <Stack.Screen name="Main">
-                {() => (
-                  <MainAppShell>
-                    <MainTabs
-                      initialRouteName={
-                        session?.isVerified ?? user.isVerified ? "Home" : "Discovery"
-                      }
-                    />
-                  </MainAppShell>
-                )}
-              </Stack.Screen>
+              <Stack.Screen name="Main" component={MainScreen} />
               <Stack.Screen
                 name="MembershipCheckout"
                 component={MembershipCheckoutScreen}

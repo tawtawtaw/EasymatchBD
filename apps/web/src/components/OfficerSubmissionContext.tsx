@@ -2,12 +2,26 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import type { VerificationFeedback } from "@/lib/media";
-import { officerNotesFromFeedback } from "@/lib/verification-feedback";
+import {
+  isOnBehalfFeedback,
+  officerNotesFromFeedback,
+  verificationAlertLabelKey,
+} from "@/lib/verification-feedback";
+
+export type VerificationReviewer = {
+  id: string;
+  name: string | null;
+  role: string;
+};
 
 type OfficerSubmissionContextProps = {
   createdAt?: string | null;
   updatedAt?: string | null;
   profileBiodataReviewedAt?: string | null;
+  profileBiodataReviewedBy?: VerificationReviewer | null;
+  verifiedAt?: string | null;
+  verifiedBy?: VerificationReviewer | null;
+  isVerified?: boolean;
   consentedAt?: string | null;
   verificationFeedback?: VerificationFeedback | null;
 };
@@ -22,10 +36,41 @@ function formatDateTime(locale: string, iso: string | null | undefined) {
   }).format(date);
 }
 
+export function formatOfficerName(
+  reviewer: VerificationReviewer | null | undefined,
+  t: (key: "roleOfficer" | "roleAdmin") => string,
+) {
+  const name = reviewer?.name?.trim();
+  if (!name) return null;
+  if (reviewer?.role === "super_admin") return `${name} (${t("roleAdmin")})`;
+  if (reviewer?.role === "verification_officer") {
+    return `${name} (${t("roleOfficer")})`;
+  }
+  return name;
+}
+
+export function officerReviewLabel(
+  locale: string,
+  reviewedAt: string | null | undefined,
+  reviewer: VerificationReviewer | null | undefined,
+  t: ReturnType<typeof useTranslations<"verification.officerContext">>,
+) {
+  const date = formatDateTime(locale, reviewedAt);
+  if (!date) return null;
+  const name = formatOfficerName(reviewer, t);
+  return name
+    ? t("reviewedBy", { date, name })
+    : t("reviewedAt", { date });
+}
+
 export function OfficerSubmissionContext({
   createdAt,
   updatedAt,
   profileBiodataReviewedAt,
+  profileBiodataReviewedBy,
+  verifiedAt,
+  verifiedBy,
+  isVerified,
   consentedAt,
   verificationFeedback,
 }: OfficerSubmissionContextProps) {
@@ -33,13 +78,33 @@ export function OfficerSubmissionContext({
   const tAlerts = useTranslations("profile.media.alerts");
   const locale = useLocale();
   const notes = officerNotesFromFeedback(verificationFeedback);
+  const onBehalf = verificationFeedback
+    ? isOnBehalfFeedback(verificationFeedback)
+    : false;
+  const biodataDate = formatDateTime(locale, profileBiodataReviewedAt);
+  const biodataOfficer = formatOfficerName(profileBiodataReviewedBy, t);
+  const verifiedDate = formatDateTime(locale, verifiedAt);
+  const verifiedOfficer = formatOfficerName(verifiedBy, t);
 
   const rows = [
     { key: "createdAt", value: formatDateTime(locale, createdAt) },
     { key: "updatedAt", value: formatDateTime(locale, updatedAt) },
     {
       key: "biodataReviewedAt",
-      value: formatDateTime(locale, profileBiodataReviewedAt),
+      value: biodataDate
+        ? biodataOfficer
+          ? t("reviewedBy", { date: biodataDate, name: biodataOfficer })
+          : biodataDate
+        : null,
+    },
+    {
+      key: "verifiedAt",
+      value:
+        isVerified && verifiedDate
+          ? verifiedOfficer
+            ? t("verifiedBy", { date: verifiedDate, name: verifiedOfficer })
+            : verifiedDate
+          : null,
     },
     { key: "consentedAt", value: formatDateTime(locale, consentedAt) },
   ].filter((row) => row.value);
@@ -82,7 +147,7 @@ export function OfficerSubmissionContext({
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="font-semibold text-red-950">
-                    {tAlerts(alert.alertType)}
+                    {tAlerts(verificationAlertLabelKey(alert, onBehalf))}
                   </p>
                   <p className="text-xs text-zinc-500">
                     {formatDateTime(locale, alert.createdAt)}
