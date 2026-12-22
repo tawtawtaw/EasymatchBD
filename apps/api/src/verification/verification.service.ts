@@ -168,6 +168,12 @@ export class VerificationService {
                   some: { status: MediaReviewStatus.pending },
                 },
               },
+              {
+                user: {
+                  phoneReviewStatus: MediaReviewStatus.pending,
+                  phone: { not: null },
+                },
+              },
             ],
           },
           // Approximate submit bar in SQL so drafts without primary/ID stay out of the fetch.

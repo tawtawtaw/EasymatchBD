@@ -240,6 +240,40 @@ describe('isEligibleForVerificationQueue', () => {
     ).toBe(true);
   });
 
+  it('includes a submitted package when only the foreign phone is pending', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.approved,
+          photos: [
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.approved,
+            },
+          ],
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+          user: {
+            emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+            phone: '+966571805767',
+            phoneVerifiedAt: null,
+            phoneReviewStatus: MediaReviewStatus.pending,
+          },
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it('excludes complete package with nothing pending', () => {
     expect(
       isEligibleForVerificationQueue(

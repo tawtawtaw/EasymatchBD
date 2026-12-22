@@ -346,5 +346,13 @@ export function isEligibleForVerificationQueue(
     return true;
   }
 
+  // Phone-only follow-up after biodata, photos, and NID are already decided.
+  if (
+    profile.user?.phoneReviewStatus === MediaReviewStatus.pending &&
+    profile.user.phone
+  ) {
+    return true;
+  }
+
   return false;
 }

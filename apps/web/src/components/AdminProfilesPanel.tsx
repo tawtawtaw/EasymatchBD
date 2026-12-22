@@ -69,6 +69,9 @@ type MediaRejectTarget =
     }
   | {
       kind: "biodata";
+    }
+  | {
+      kind: "phone";
     };
 
 type AdminProfilesPanelProps = {
@@ -284,6 +287,19 @@ export function AdminProfilesPanel({
     setReviewDraft((current) => ({
       ...current,
       nid: { ...current.nid, [subject]: { decision, officerMessage } },
+    }));
+    onError(null);
+    onMessage?.(null);
+  }
+
+  function handlePhoneReview(
+    decision: "approved" | "rejected",
+    officerMessage?: string,
+  ) {
+    if (!memberDetail || !canReviewMedia) return;
+    setReviewDraft((current) => ({
+      ...current,
+      phone: { decision, officerMessage },
     }));
     onError(null);
     onMessage?.(null);
@@ -1257,6 +1273,44 @@ export function AdminProfilesPanel({
                     }` as "phoneReviewStatus.none",
                   )}
                 </dd>
+                {canReviewMedia &&
+                memberDetail.phoneReviewStatus === "pending" &&
+                memberDetail.phone ? (
+                  reviewDraft.phone ? (
+                    <div className="mt-2">
+                      <VerificationStagedDecision
+                        decision={reviewDraft.phone.decision}
+                        officerMessage={reviewDraft.phone.officerMessage}
+                        disabled={finishingReview}
+                        onUndo={() =>
+                          setReviewDraft((current) => ({
+                            ...current,
+                            phone: null,
+                          }))
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={finishingReview}
+                        onClick={() => handlePhoneReview("approved")}
+                        className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                      >
+                        {tv("approvePhone")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={finishingReview}
+                        onClick={() => setMediaRejectTarget({ kind: "phone" })}
+                        className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                      >
+                        {tv("rejectPhone")}
+                      </button>
+                    </div>
+                  )
+                ) : null}
               </div>
               <div>
                 <dt className="text-zinc-500">{t("accountStatus")}</dt>
@@ -1850,9 +1904,11 @@ export function AdminProfilesPanel({
                   : tv("rejectDialog.familyPhotoTitle")
               : mediaRejectTarget.kind === "biodata"
                 ? tv("rejectDialog.biodataTitle")
-                : mediaRejectTarget.subject === "creator"
-                  ? tv("rejectDialog.creatorNidTitle")
-                  : tv("rejectDialog.nidTitle")
+                : mediaRejectTarget.kind === "phone"
+                  ? tv("rejectDialog.phoneTitle")
+                  : mediaRejectTarget.subject === "creator"
+                    ? tv("rejectDialog.creatorNidTitle")
+                    : tv("rejectDialog.nidTitle")
           }
           hint={
             mediaRejectTarget.kind === "photo"
@@ -1866,16 +1922,20 @@ export function AdminProfilesPanel({
                   : tv("rejectDialog.familyPhotoHint")
               : mediaRejectTarget.kind === "biodata"
                 ? tv("rejectDialog.biodataHint")
-                : mediaRejectTarget.subject === "creator"
-                  ? tv("rejectDialog.creatorNidHint")
-                  : tv("rejectDialog.nidHint")
+                : mediaRejectTarget.kind === "phone"
+                  ? tv("rejectDialog.phoneHint")
+                  : mediaRejectTarget.subject === "creator"
+                    ? tv("rejectDialog.creatorNidHint")
+                    : tv("rejectDialog.nidHint")
           }
           submitting={
             mediaRejectTarget.kind === "photo"
               ? actingPhotoId === mediaRejectTarget.photoId
               : mediaRejectTarget.kind === "biodata"
                 ? actingBiodataKey === "biodata-rejected"
-                : actingNidKey === `nid-${mediaRejectTarget.subject}-rejected`
+                : mediaRejectTarget.kind === "nid"
+                  ? actingNidKey === `nid-${mediaRejectTarget.subject}-rejected`
+                  : false
           }
           onCancel={() => setMediaRejectTarget(null)}
           onConfirm={(officerMessage) => {
@@ -1887,6 +1947,10 @@ export function AdminProfilesPanel({
             }
             if (target.kind === "biodata") {
               void handleBiodataReview("rejected", officerMessage);
+              return;
+            }
+            if (target.kind === "phone") {
+              handlePhoneReview("rejected", officerMessage);
               return;
             }
             void handleNidReview(target.subject, "rejected", officerMessage);

@@ -1605,7 +1605,7 @@
     "email": "Email",
     "phonePending": "Foreign phone pending",
     "phoneQueueTitle": "Foreign phones to confirm",
-    "phoneQueueHint": "Phone-only edits after biodata is already approved. New profile submissions include the phone in the main queue above — review it there.",
+    "phoneQueueHint": "Phone-only reviews also appear in the main queue above. Use this list to approve or reject the number directly.",
     "openProfile": "Open profile",
     "approvePhone": "Approve phone",
     "rejectPhone": "Reject phone",
