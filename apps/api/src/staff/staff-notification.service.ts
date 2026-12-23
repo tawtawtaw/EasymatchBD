@@ -132,7 +132,7 @@ export class StaffNotificationService {
       entityId: input.requestId,
       emailSubject: title,
       emailRoles: [UserRole.super_admin],
-      sendEmail: true,
+      sendEmail: false,
     });
   }
 
