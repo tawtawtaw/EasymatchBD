@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   MediaReviewStatus,
+  NidDocumentSubject,
   Prisma,
   ProfilePhotoType,
   StaffActivityCategory,
@@ -24,6 +25,7 @@ import { ProfilesService } from '../profiles/profiles.service';
 import { buildVerificationBiodataSnapshotFromProfile } from '../verification/verification-biodata-snapshot';
 import {
   hasSubmittedVerificationPackage,
+  isNidIncompleteForReview,
   isVerificationPackageComplete,
   packageAwaitingMemberResubmit,
 } from '../verification/verification-status';
@@ -902,10 +904,27 @@ export class AdminProfilesService {
       },
     };
     if (
-      !isVerificationPackageComplete(packageProfile) ||
       !hasSubmittedVerificationPackage(packageProfile) ||
       packageAwaitingMemberResubmit(packageProfile)
     ) {
+      return [];
+    }
+    if (
+      isNidIncompleteForReview(
+        packageProfile,
+        profile.nidDocuments,
+        NidDocumentSubject.member,
+      ) ||
+      (profile.creationMode === 'on_behalf' &&
+        isNidIncompleteForReview(
+          packageProfile,
+          profile.nidDocuments,
+          NidDocumentSubject.creator,
+        ))
+    ) {
+      return ['identity'];
+    }
+    if (!isVerificationPackageComplete(packageProfile)) {
       return [];
     }
 

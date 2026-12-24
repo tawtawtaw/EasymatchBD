@@ -604,17 +604,27 @@ export default function VerificationPage() {
                         {item.phonePendingReview &&
                           (item.pendingPhotoCount > 0 ||
                             item.nidReadyForReview ||
+                            item.nidIncomplete ||
                             item.biodataPending) &&
                           " · "}
                         {item.pendingPhotoCount > 0 &&
                           t("pendingPhotos", { count: item.pendingPhotoCount })}
                         {item.pendingPhotoCount > 0 &&
-                          (item.nidReadyForReview || item.biodataPending) &&
+                          (item.nidReadyForReview ||
+                            item.nidIncomplete ||
+                            item.biodataPending) &&
                           " · "}
                         {item.nidReadyForReview && t("nidPending")}
-                        {item.nidReadyForReview && item.creatorNidReadyForReview && " · "}
+                        {item.nidIncomplete && t("nidIncomplete")}
+                        {(item.nidReadyForReview || item.nidIncomplete) &&
+                          (item.creatorNidReadyForReview || item.creatorNidIncomplete) &&
+                          " · "}
                         {item.creatorNidReadyForReview && t("creatorNidPending")}
-                        {(item.nidReadyForReview || item.creatorNidReadyForReview) &&
+                        {item.creatorNidIncomplete && t("nidIncomplete")}
+                        {(item.nidReadyForReview ||
+                          item.nidIncomplete ||
+                          item.creatorNidReadyForReview ||
+                          item.creatorNidIncomplete) &&
                           item.biodataPending &&
                           " · "}
                         {item.biodataPending && t("biodataPending")}
@@ -1104,6 +1114,10 @@ export default function VerificationPage() {
                       subject === "creator"
                         ? submission.creatorNidReadyForReview
                         : submission.nidReadyForReview;
+                    const incompleteForReview =
+                      subject === "creator"
+                        ? Boolean(submission.creatorNidIncomplete)
+                        : Boolean(submission.nidIncomplete);
                     const sectionTitle =
                       subject === "creator" ? t("creatorNidSection") : t("nidSection");
                     const optional =
@@ -1124,7 +1138,7 @@ export default function VerificationPage() {
                             <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
                               {t("nidVerified")}
                             </span>
-                          ) : readyForReview ? (
+                          ) : readyForReview || incompleteForReview ? (
                             <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
                               {t("status.pending")}
                             </span>
@@ -1213,7 +1227,13 @@ export default function VerificationPage() {
                               />
                             ) : null}
 
-                            {readyForReview && !verifiedAt ? (
+                            {incompleteForReview && !verifiedAt ? (
+                              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                                {t("nidIncompleteHint")}
+                              </p>
+                            ) : null}
+
+                            {(readyForReview || incompleteForReview) && !verifiedAt ? (
                               reviewDraft.nid[subject] ? (
                                 <VerificationStagedDecision
                                   decision={reviewDraft.nid[subject]!.decision}
@@ -1231,7 +1251,7 @@ export default function VerificationPage() {
                                 />
                               ) : (
                               <div className="mt-4 flex flex-wrap gap-2">
-                                {submission.profileBiodataReviewStatus !==
+                                {!readyForReview ? null : submission.profileBiodataReviewStatus !==
                                   "pending" &&
                                 submission.profileBiodataReviewStatus !==
                                   "approved" ? null : canApproveBiodataNid ? (

@@ -15,6 +15,7 @@ import {
   listAdminProfiles,
   unpauseAdminMemberProfile,
   needsChangeReasonsFromSubmission,
+  nidIncompleteForReview,
   pendingReviewReasonsFromSubmission,
   type AdminMemberLifecycleStatus,
   type AdminNeedsChangeReason,
@@ -1590,6 +1591,13 @@ export function AdminProfilesPanel({
                   subject === "creator"
                     ? memberDetail.creatorNidReadyForReview
                     : memberDetail.nidReadyForReview;
+                const incompleteForReview =
+                  memberDetail.nidIncomplete != null ||
+                  memberDetail.creatorNidIncomplete != null
+                    ? subject === "creator"
+                      ? Boolean(memberDetail.creatorNidIncomplete)
+                      : Boolean(memberDetail.nidIncomplete)
+                    : nidIncompleteForReview(memberDetail, subject);
                 const sectionTitle =
                   subject === "creator"
                     ? tv("creatorNidSection")
@@ -1626,7 +1634,7 @@ export function AdminProfilesPanel({
                         <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
                           {tv("nidVerified")}
                         </span>
-                      ) : readyForReview ? (
+                      ) : readyForReview || incompleteForReview ? (
                         <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
                           {tv("status.pending")}
                         </span>
@@ -1718,7 +1726,14 @@ export function AdminProfilesPanel({
                         )}
                       />
                     ) : null}
-                    {canReviewMedia && readyForReview && !verifiedAt ? (
+                    {incompleteForReview && !verifiedAt ? (
+                      <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                        {tv("nidIncompleteHint")}
+                      </p>
+                    ) : null}
+                    {canReviewMedia &&
+                    (readyForReview || incompleteForReview) &&
+                    !verifiedAt ? (
                       reviewDraft.nid[subject] ? (
                         <VerificationStagedDecision
                           decision={reviewDraft.nid[subject]!.decision}
@@ -1734,7 +1749,7 @@ export function AdminProfilesPanel({
                         />
                       ) : (
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {canApproveNid ? (
+                        {canApproveNid && readyForReview ? (
                           <button
                             type="button"
                             disabled={nidBusy || finishingReview}
@@ -1745,7 +1760,7 @@ export function AdminProfilesPanel({
                           >
                             {tv("approveNidOnly")}
                           </button>
-                        ) : biodataSubmitted ? (
+                        ) : biodataSubmitted && readyForReview ? (
                           <p className="w-full text-sm font-medium text-amber-900">
                             {tv("staffAssisted.adminApproveOnly")}
                           </p>

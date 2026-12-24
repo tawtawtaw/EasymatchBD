@@ -50,7 +50,7 @@ export type VerificationAlertType =
 export type VerificationSummaryItem = {
   category: "biodata" | "nid" | "photo" | "phone";
   labelKey: string;
-  status: "not_submitted" | "pending" | "approved" | "rejected";
+  status: "not_submitted" | "saved" | "pending" | "approved" | "rejected";
   needsAction: boolean;
   photoId?: string;
   photoType?: "primary" | "gallery";

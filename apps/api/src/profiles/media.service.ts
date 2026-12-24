@@ -11,10 +11,15 @@ import {
   ProfilePhotoType,
   Prisma,
 } from '@prisma/client';
-import { isOnBehalfProfile, type GallerySlot, resolveGalleryUploadSortOrder, canAddOtherGalleryPhoto, splitGalleryPhotos, planOtherGallerySortOrders, type PhotoVariant } from '@easymatch/shared';
+import { buildVerificationBiodataChanges, isOnBehalfProfile, type GallerySlot, resolveGalleryUploadSortOrder, canAddOtherGalleryPhoto, splitGalleryPhotos, planOtherGallerySortOrders, type PhotoVariant } from '@easymatch/shared';
 import {
+  hasSubmittedVerificationPackage,
   identityDocumentRequiresBack,
 } from '../verification/verification-status';
+import {
+  buildVerificationBiodataSnapshotFromProfile,
+  parseStoredVerificationBiodataSnapshot,
+} from '../verification/verification-biodata-snapshot';
 import { StorageService } from '../storage/storage.service';
 import { PhotoVariantService } from '../storage/photo-variant.service';
 import {
@@ -311,6 +316,29 @@ export class MediaService {
       }
     }
 
+    const rejectedPrimary = photos.some(
+      (photo) =>
+        photo.type === ProfilePhotoType.primary &&
+        photo.status === MediaReviewStatus.rejected,
+    );
+    if (rejectedPrimary) {
+      throw new BadRequestException(
+        'Replace the rejected passport photo before submitting',
+      );
+    }
+    if (photos.some((photo) => photo.status === MediaReviewStatus.rejected)) {
+      throw new BadRequestException(
+        'Replace or remove rejected photos before submitting',
+      );
+    }
+
+    const completion = await this.profilesService.getCompletionSummary(userId);
+    if (completion.completionMissing.length > 0) {
+      throw new BadRequestException(
+        this.incompleteBiodataMessage(completion.completionMissing),
+      );
+    }
+
     const verifiedAt = onBehalf
       ? profile.creatorNidVerifiedAt
       : profile.nidVerifiedAt;
@@ -344,75 +372,66 @@ export class MediaService {
     }
 
     if (profile.profileBiodataReviewStatus === MediaReviewStatus.approved) {
-      if (profile.isVerified) {
-        const completion =
-          await this.profilesService.getCompletionSummary(userId);
-        if (
-          completion.completionMissing.length > 0 &&
-          completion.completionPercent < 100
-        ) {
-          throw new BadRequestException(
-            this.incompleteBiodataMessage(completion.completionMissing),
-          );
-        }
+      const pendingPrimary = photos.some(
+        (photo) =>
+          photo.type === ProfilePhotoType.primary &&
+          photo.status === MediaReviewStatus.pending,
+      );
+      const pendingGallery = photos.some(
+        (photo) =>
+          photo.type === ProfilePhotoType.gallery &&
+          photo.status === MediaReviewStatus.pending,
+      );
+      const pendingPhotos = pendingPrimary || pendingGallery;
+      const biodataChanged = await this.hasBiodataChangesSinceApproval(
+        profile.id,
+      );
 
-        const pendingPrimary = photos.some(
-          (photo) =>
-            photo.type === ProfilePhotoType.primary &&
-            photo.status === MediaReviewStatus.pending,
-        );
-        const pendingGallery = photos.some(
-          (photo) =>
-            photo.type === ProfilePhotoType.gallery &&
-            photo.status === MediaReviewStatus.pending,
-        );
-
-        if (pendingGallery && !pendingPrimary) {
-          const updated = await this.prisma.profile.update({
-            where: { id: profile.id },
-            data: {
-              profileBiodataReviewStatus: MediaReviewStatus.pending,
-              profileBiodataReviewedAt: null,
-              profileBiodataReviewedById: null,
-            },
-            select: {
-              profileBiodataReviewStatus: true,
-            },
-          });
-
-          await this.markVerificationSubmitted(profile.id, userId);
-          void this.staffNotifications.notifyVerificationSubmission({
-            profileId: profile.id,
-            profileCode: profile.profileCode,
-            detail: 'extra photos',
-          });
-          return {
-            submitted: true,
-            profileBiodataReviewStatus: updated.profileBiodataReviewStatus,
-          };
-        }
-
-        const updated = await this.prisma.profile.update({
-          where: { id: profile.id },
-          data: {
-            profileBiodataReviewStatus: MediaReviewStatus.pending,
-            profileBiodataReviewedAt: null,
-            profileBiodataReviewedById: null,
-            isVerified: false,
-            verifiedOnBehalf: false,
-            verifiedAt: null,
-            verifiedById: null,
-          },
-          select: {
-            profileBiodataReviewStatus: true,
-          },
-        });
+      // Verified members can resubmit photos or biodata edits. Unchanged
+      // approved biodata stays approved so officers review only what changed.
+      if (profile.isVerified || pendingPhotos || biodataChanged) {
+        const pauseVerification = biodataChanged || pendingPrimary;
+        const reviewUpdate = {
+          ...(biodataChanged
+            ? {
+                profileBiodataReviewStatus: MediaReviewStatus.pending,
+                profileBiodataReviewedAt: null,
+                profileBiodataReviewedById: null,
+              }
+            : {}),
+          ...(pauseVerification
+            ? {
+                isVerified: false,
+                verifiedOnBehalf: false,
+                verifiedAt: null,
+                verifiedById: null,
+              }
+            : {}),
+        };
+        const updated =
+          Object.keys(reviewUpdate).length > 0
+            ? await this.prisma.profile.update({
+                where: { id: profile.id },
+                data: reviewUpdate,
+                select: {
+                  profileBiodataReviewStatus: true,
+                },
+              })
+            : {
+                profileBiodataReviewStatus: profile.profileBiodataReviewStatus,
+              };
 
         await this.markVerificationSubmitted(profile.id, userId);
         void this.staffNotifications.notifyVerificationSubmission({
           profileId: profile.id,
           profileCode: profile.profileCode,
-          detail: pendingPrimary ? 'passport photo' : 'profile amendment',
+          detail: biodataChanged
+            ? pendingPhotos
+              ? 'profile amendment'
+              : 'biodata'
+            : pendingPrimary
+              ? 'passport photo'
+              : 'extra photos',
         });
         return {
           submitted: true,
@@ -456,17 +475,6 @@ export class MediaService {
       };
     }
 
-    const completion =
-      await this.profilesService.getCompletionSummary(userId);
-    if (
-      completion.completionMissing.length > 0 &&
-      completion.completionPercent < 100
-    ) {
-      throw new BadRequestException(
-        this.incompleteBiodataMessage(completion.completionMissing),
-      );
-    }
-
     const updated = await this.prisma.profile.update({
       where: { id: profile.id },
       data: {
@@ -497,6 +505,32 @@ export class MediaService {
       data: { verificationSubmittedAt: new Date() },
     });
     this.invalidateMediaSummaryCache(userId);
+  }
+
+  private async hasBiodataChangesSinceApproval(
+    profileId: string,
+  ): Promise<boolean> {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      include: {
+        familyInfo: true,
+        siblings: true,
+        paternalRelatives: true,
+        maternalRelatives: true,
+        partnerPreference: true,
+      },
+    });
+    if (!profile) return false;
+
+    const previous = parseStoredVerificationBiodataSnapshot(
+      profile.profileBiodataApprovedSnapshot,
+    );
+    if (!previous) return false;
+
+    const current = buildVerificationBiodataSnapshotFromProfile(profile);
+    return (
+      buildVerificationBiodataChanges(current, previous).changedPaths.length > 0
+    );
   }
 
   private incompleteBiodataMessage(completionMissing: string[]): string {
@@ -581,6 +615,21 @@ export class MediaService {
 
   async deletePhoto(userId: string, photoId: string) {
     const profile = await this.ensureProfile(userId);
+    const photo = await this.prisma.profilePhoto.findFirst({
+      where: { id: photoId, profileId: profile.id },
+    });
+    if (!photo) {
+      throw new NotFoundException('Photo not found');
+    }
+    if (
+      photo.type === ProfilePhotoType.primary &&
+      hasSubmittedVerificationPackage(profile) &&
+      photo.status !== MediaReviewStatus.rejected
+    ) {
+      throw new BadRequestException(
+        'Passport photo cannot be removed after submission. Replace it instead.',
+      );
+    }
     await this.deletePhotoRecord(photoId, profile.id);
     this.invalidateMediaSummaryCache(userId);
     return { deleted: true };
@@ -743,6 +792,15 @@ export class MediaService {
     });
     if (!existing) {
       throw new NotFoundException('NID document not found');
+    }
+
+    if (
+      hasSubmittedVerificationPackage(profile) &&
+      existing.status !== MediaReviewStatus.rejected
+    ) {
+      throw new BadRequestException(
+        'NID documents cannot be removed after submission. Replace a rejected document instead.',
+      );
     }
 
     await this.storage.delete(existing.storageKey);

@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  hasSubmittedVerificationPackage,
   isOnBehalfProfile,
   isProfileFullyVerified,
   packageAwaitingMemberResubmit,
@@ -21,7 +22,7 @@ import {
 export type VerificationSummaryItem = {
   category: 'biodata' | 'nid' | 'photo' | 'phone';
   labelKey: string;
-  status: 'not_submitted' | 'pending' | 'approved' | 'rejected';
+  status: 'not_submitted' | 'saved' | 'pending' | 'approved' | 'rejected';
   needsAction: boolean;
   photoId?: string;
   photoType?: 'primary' | 'gallery';
@@ -174,9 +175,9 @@ export class VerificationAlertsService {
     });
 
     if (isOnBehalfProfile(profile)) {
-      const creatorStatus = this.mapNidStatus(
+      const creatorStatus = this.memberFacingStatus(
         profile,
-        NidDocumentSubject.creator,
+        this.mapNidStatus(profile, NidDocumentSubject.creator),
       );
       items.push({
         category: 'nid',
@@ -188,9 +189,9 @@ export class VerificationAlertsService {
       const memberDocs = profile.nidDocuments.filter(
         (doc) => doc.subject === NidDocumentSubject.member,
       );
-      const memberStatus = this.mapNidStatus(
+      const memberStatus = this.memberFacingStatus(
         profile,
-        NidDocumentSubject.member,
+        this.mapNidStatus(profile, NidDocumentSubject.member),
       );
       if (
         memberDocs.length > 0 ||
@@ -205,7 +206,10 @@ export class VerificationAlertsService {
         });
       }
     } else {
-      const nidStatus = this.mapNidStatus(profile, NidDocumentSubject.member);
+      const nidStatus = this.memberFacingStatus(
+        profile,
+        this.mapNidStatus(profile, NidDocumentSubject.member),
+      );
       items.push({
         category: 'nid',
         labelKey: 'nid',
@@ -215,7 +219,10 @@ export class VerificationAlertsService {
     }
 
     if (requiresAbroadPhoneReview(profile.user)) {
-      const phoneStatus = this.mapPhoneStatus(profile.user);
+      const phoneStatus = this.memberFacingStatus(
+        profile,
+        this.mapPhoneStatus(profile.user),
+      );
       items.push({
         category: 'phone',
         labelKey: 'foreignPhone',
@@ -231,7 +238,7 @@ export class VerificationAlertsService {
       category: 'photo',
       labelKey: 'photoPrimary',
       status: primary
-        ? this.mapMediaStatus(primary.status)
+        ? this.memberFacingStatus(profile, this.mapMediaStatus(primary.status))
         : 'not_submitted',
       needsAction: primary?.status === MediaReviewStatus.rejected,
       photoId: primary?.id,
@@ -249,7 +256,10 @@ export class VerificationAlertsService {
       items.push({
         category: 'photo',
         labelKey: 'photoGallery',
-        status: this.mapMediaStatus(photo.status),
+        status: this.memberFacingStatus(
+          profile,
+          this.mapMediaStatus(photo.status),
+        ),
         needsAction: photo.status === MediaReviewStatus.rejected,
         photoId: photo.id,
         photoType: 'gallery',
@@ -257,6 +267,17 @@ export class VerificationAlertsService {
     }
 
     return items;
+  }
+
+  /** Uploaded files stay saved until the member submits the package. */
+  private memberFacingStatus(
+    profile: FeedbackProfile,
+    status: VerificationSummaryItem['status'],
+  ): VerificationSummaryItem['status'] {
+    if (status === 'pending' && !hasSubmittedVerificationPackage(profile)) {
+      return 'saved';
+    }
+    return status;
   }
 
   private mapPhoneStatus(

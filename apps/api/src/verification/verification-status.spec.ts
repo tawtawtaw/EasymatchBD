@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import {
   isEligibleForVerificationQueue,
+  isNidIncompleteForReview,
   isVerificationPackageComplete,
 } from './verification-status';
 
@@ -165,6 +166,43 @@ describe('isEligibleForVerificationQueue', () => {
     expect(isEligibleForVerificationQueue(baseProfile())).toBe(true);
   });
 
+  it('includes a submitted profile when only replacement photos are pending', () => {
+    expect(
+      isEligibleForVerificationQueue(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.approved,
+          nidVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+          photos: [
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.pending,
+              createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            },
+            {
+              type: ProfilePhotoType.gallery,
+              status: MediaReviewStatus.pending,
+              createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            },
+          ],
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+              submittedAt: new Date('2026-01-01T00:00:00.000Z'),
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+              submittedAt: new Date('2026-01-01T00:00:00.000Z'),
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it('excludes a reuploaded NID until the member resubmits', () => {
     expect(
       isEligibleForVerificationQueue(
@@ -238,6 +276,33 @@ describe('isEligibleForVerificationQueue', () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it('includes a submitted profile when a required NID side is missing', () => {
+    const profile = baseProfile({
+      profileBiodataReviewStatus: MediaReviewStatus.approved,
+      photos: [
+        {
+          type: ProfilePhotoType.primary,
+          status: MediaReviewStatus.approved,
+        },
+      ],
+      nidDocuments: [
+        {
+          side: NidDocumentSide.front,
+          status: MediaReviewStatus.pending,
+          subject: NidDocumentSubject.member,
+        },
+      ],
+    });
+    expect(
+      isNidIncompleteForReview(
+        profile,
+        profile.nidDocuments,
+        NidDocumentSubject.member,
+      ),
+    ).toBe(true);
+    expect(isEligibleForVerificationQueue(profile)).toBe(true);
   });
 
   it('includes a submitted package when only the foreign phone is pending', () => {

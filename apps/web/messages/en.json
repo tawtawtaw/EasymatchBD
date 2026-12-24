@@ -1159,8 +1159,17 @@
       "readyToSubmitHint": "Your photos and NID documents are uploaded. Click below when you are ready to send your profile for officer review.",
       "extraPhotosReadyTitle": "Submit extra photos",
       "extraPhotosReadyHint": "Your extra photos are saved on your profile. Submit them so a verification officer can approve them. Connected members will not see them until they are approved.",
+      "passportPhotoReadyTitle": "Submit passport photo",
+      "passportPhotoReadyHint": "Your new passport photo is saved. Submit it so a verification officer can approve it. Connected members will not see it until it is approved.",
+      "biodataAmendmentReadyTitle": "Submit biodata changes",
+      "biodataAmendmentReadyHint": "Your biodata changes are saved. Submit them so a verification officer can review them.",
+      "profileChangesReadyTitle": "Submit profile changes",
+      "profileChangesReadyHint": "Your profile changes are saved. Submit them so a verification officer can review them.",
       "submitForReview": "Submit for verification",
       "submitExtraPhotos": "Submit extra photos for review",
+      "submitPassportPhoto": "Submit passport photo for review",
+      "submitBiodataAmendment": "Submit biodata for review",
+      "submitProfileChanges": "Submit changes for review",
       "resubmitForReview": "Resubmit for verification",
       "pendingReviewButton": "Pending review",
       "verifiedButton": "Verified",
@@ -1170,6 +1179,8 @@
       "submitRejectedNid": "Your NID was rejected. Re-upload front and back NID images before resubmitting.",
       "submitRejectedCreatorNid": "Your NID (profile creator) was rejected. Re-upload front and back images before resubmitting.",
       "submitRejectedMemberNid": "The member's NID was rejected. Re-upload front and back images before resubmitting.",
+      "submitRejectedPassportPhoto": "Your passport photo was rejected. Replace it before resubmitting.",
+      "submitRejectedPhotos": "Replace or remove rejected photos before resubmitting.",
       "submitNotQueued": "Your submission was not queued. Re-upload any rejected documents and try again.",
       "biodataReviewLabel": "Profile biodata review",
       "biodataStatus": {
@@ -1188,6 +1199,7 @@
       "verificationPendingBanner": "Submitted for verification",
       "verificationPendingHint": "A verification officer will review your biodata, ID documents, photo, and (for abroad members) foreign mobile. We will notify you when there is an update.",
       "openPhotosTabHint": "Open the Photos & Verification tab for full details and to resubmit.",
+      "openPhotosTabSubmitHint": "Open the Photos & Verification tab to submit your profile for review.",
       "summaryLabels": {
         "biodata": "Profile biodata",
         "nid": "NID documents",
@@ -1199,6 +1211,7 @@
       },
       "summaryStatus": {
         "not_submitted": "Not submitted",
+        "saved": "Saved — submit for review",
         "pending": "Pending officer review",
         "approved": "Approved",
         "rejected": "Rejected"
@@ -1683,6 +1696,7 @@
     "unnamed": "Unnamed profile",
     "pendingPhotos": "{count} photo(s)",
     "nidPending": "NID pending",
+    "nidIncomplete": "NID side missing",
     "photosSection": "Profile photos",
     "viewFullPhoto": "Tap to view the full photo",
     "closeFullPhoto": "Close",
@@ -1760,6 +1774,7 @@
     "approveNid": "Approve NID & verify profile",
     "approveNidOnly": "Approve NID",
     "rejectNid": "Reject NID",
+    "nidIncompleteHint": "A required NID side is missing, so this ID cannot be approved. Reject it and tell the member to upload both sides.",
     "nidApproved": "NID approved.",
     "nidRejected": "NID rejected. Member can re-upload.",
     "status": {

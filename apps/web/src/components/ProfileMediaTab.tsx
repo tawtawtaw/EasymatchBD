@@ -42,6 +42,7 @@ import { AUTH_TOKEN_KEY } from "@/lib/api";
 import {
   computeVerificationSubmitState,
   isVerificationPackageComplete,
+  verifiedAmendmentCopy,
 } from "@/lib/verification-submit-state";
 import { rejectionMessageForSummaryItem } from "@/lib/verification-feedback";
 import {
@@ -738,6 +739,20 @@ export function ProfileMediaTab({
       onMessage(null);
       return;
     }
+    if (
+      media.photos.some(
+        (photo) => photo.type === "primary" && photo.status === "rejected",
+      )
+    ) {
+      onError(t("submitRejectedPassportPhoto"));
+      onMessage(null);
+      return;
+    }
+    if (media.photos.some((photo) => photo.status === "rejected")) {
+      onError(t("submitRejectedPhotos"));
+      onMessage(null);
+      return;
+    }
 
     if (awaitingReview && !canSubmitVerifiedAmendment) {
       onMessage(t("submittedForReview"));
@@ -830,6 +845,11 @@ export function ProfileMediaTab({
     const nidFront = docs.find((d) => d.side === "front");
     const nidBack = docs.find((d) => d.side === "back");
     const nidLocked = Boolean(lockedAt);
+    const submitted =
+      Boolean(media?.verificationSubmittedAt) ||
+      media?.profileBiodataReviewStatus === "pending" ||
+      media?.profileBiodataReviewStatus === "approved" ||
+      media?.profileBiodataReviewStatus === "rejected";
 
     return (
       <section className="space-y-3 border-t border-zinc-200 pt-6">
@@ -894,7 +914,7 @@ export function ProfileMediaTab({
                       >
                         {reviewStatusLabel(doc.status)}
                       </span>
-                      {!nidLocked ? (
+                      {!nidLocked && (!submitted || doc.status === "rejected") ? (
                         <button
                           type="button"
                           disabled={uploading === uploadKey}
@@ -916,6 +936,14 @@ export function ProfileMediaTab({
   }
 
   function nidStatusLabel(status: NidStatus) {
+    const submitted =
+      Boolean(media?.verificationSubmittedAt) ||
+      media?.profileBiodataReviewStatus === "pending" ||
+      media?.profileBiodataReviewStatus === "approved" ||
+      media?.profileBiodataReviewStatus === "rejected";
+    if (status === "pending" && !submitted) {
+      return t("reviewStatus.saved");
+    }
     return t(`nidStatus.${status}`);
   }
 
@@ -962,6 +990,14 @@ export function ProfileMediaTab({
     readyToSubmit ||
     (canResubmit && !submittedAck) ||
     canSubmitVerifiedAmendment;
+  const hasRejectedPhoto = Boolean(
+    media?.photos.some((photo) => photo.status === "rejected"),
+  );
+  const packageSubmitted =
+    Boolean(media?.verificationSubmittedAt) ||
+    media?.profileBiodataReviewStatus === "pending" ||
+    media?.profileBiodataReviewStatus === "approved" ||
+    media?.profileBiodataReviewStatus === "rejected";
   const foreignPhoneBlocking =
     Boolean(media?.requiresForeignPhone) &&
     (!media?.contactPhone || media.phoneReviewStatus === "rejected");
@@ -979,12 +1015,37 @@ export function ProfileMediaTab({
     Boolean(uploading) ||
     !biodataComplete ||
     !packageComplete ||
+    hasRejectedPhoto ||
     !canSubmitNow ||
     awaitingReview;
+
+  const amendmentCopy =
+    media && canSubmitVerifiedAmendment
+      ? verifiedAmendmentCopy(media, amendmentDirty)
+      : null;
+  const amendmentTitle =
+    amendmentCopy === "biodata"
+      ? t("biodataAmendmentReadyTitle")
+      : amendmentCopy === "passportPhoto"
+        ? t("passportPhotoReadyTitle")
+        : amendmentCopy === "profileChanges"
+          ? t("profileChangesReadyTitle")
+          : t("extraPhotosReadyTitle");
+  const amendmentHint =
+    amendmentCopy === "biodata"
+      ? t("biodataAmendmentReadyHint")
+      : amendmentCopy === "passportPhoto"
+        ? t("passportPhotoReadyHint")
+        : amendmentCopy === "profileChanges"
+          ? t("profileChangesReadyHint")
+          : t("extraPhotosReadyHint");
 
   let submitLabel = t("submitForReview");
   if (submitting) submitLabel = tc("saving");
   else if (awaitingReview) submitLabel = t("pendingReviewButton");
+  else if (amendmentCopy === "biodata") submitLabel = t("submitBiodataAmendment");
+  else if (amendmentCopy === "passportPhoto") submitLabel = t("submitPassportPhoto");
+  else if (amendmentCopy === "profileChanges") submitLabel = t("submitProfileChanges");
   else if (canSubmitVerifiedAmendment) submitLabel = t("submitExtraPhotos");
   else if (canResubmit) submitLabel = t("resubmitForReview");
   else if (isVerified) submitLabel = t("verifiedButton");
@@ -1128,13 +1189,15 @@ export function ProfileMediaTab({
 
       {foreignPhoneSection}
 
-      {(readyToSubmit || canSubmitVerifiedAmendment) && (
+      {(readyToSubmit || canSubmitVerifiedAmendment) &&
+      biodataComplete &&
+      !hasRejectedPhoto && (
         <section className="rounded-xl border-2 border-rose-300 bg-rose-50 p-4 sm:p-5">
           <h2 className="text-base font-bold text-rose-950">
-            {canSubmitVerifiedAmendment ? t("extraPhotosReadyTitle") : t("readyToSubmitTitle")}
+            {canSubmitVerifiedAmendment ? amendmentTitle : t("readyToSubmitTitle")}
           </h2>
           <p className="mt-1 text-sm text-rose-900">
-            {canSubmitVerifiedAmendment ? t("extraPhotosReadyHint") : t("readyToSubmitHint")}
+            {canSubmitVerifiedAmendment ? amendmentHint : t("readyToSubmitHint")}
           </p>
           <div className="mt-4">{submitButton}</div>
         </section>
@@ -1179,16 +1242,18 @@ export function ProfileMediaTab({
                 <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass(primaryPhoto.status)}`}>
                   {reviewStatusLabel(primaryPhoto.status)}
                 </span>
-                <div>
-                  <button
-                    type="button"
-                    disabled={uploading === primaryPhoto.id}
-                    onClick={() => handleDeletePhoto(primaryPhoto)}
-                    className="text-sm font-medium text-red-700 hover:underline"
-                  >
-                    {tc("remove")}
-                  </button>
-                </div>
+                {!packageSubmitted || primaryPhoto.status === "rejected" ? (
+                  <div>
+                    <button
+                      type="button"
+                      disabled={uploading === primaryPhoto.id}
+                      onClick={() => handleDeletePhoto(primaryPhoto)}
+                      className="text-sm font-medium text-red-700 hover:underline"
+                    >
+                      {tc("remove")}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </div>
           )}
@@ -1439,6 +1504,13 @@ export function ProfileMediaTab({
         ) : null}
         {onBehalf && media?.nidStatus === "rejected" ? (
           <p className="mt-3 text-sm text-amber-900">{t("submitRejectedMemberNid")}</p>
+        ) : null}
+        {media?.photos.some(
+          (photo) => photo.type === "primary" && photo.status === "rejected",
+        ) ? (
+          <p className="mt-3 text-sm text-amber-900">{t("submitRejectedPassportPhoto")}</p>
+        ) : hasRejectedPhoto ? (
+          <p className="mt-3 text-sm text-amber-900">{t("submitRejectedPhotos")}</p>
         ) : null}
       </section>
     </div>

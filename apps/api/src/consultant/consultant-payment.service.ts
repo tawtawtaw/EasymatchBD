@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -16,6 +17,12 @@ import {
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionAccessService } from '../subscriptions/subscription-access.service';
+import {
+  sslCommerzCustomerEmail,
+  sslCommerzFailureMessage,
+  sslCommerzJson,
+  sslCommerzText,
+} from '../subscriptions/sslcommerz-json';
 import type {
   SslCommerzInitResponse,
   SslCommerzValidationResponse,
@@ -37,6 +44,7 @@ type CallbackPayload = Record<string, string | undefined>;
 
 @Injectable()
 export class ConsultantPaymentService {
+  private readonly logger = new Logger(ConsultantPaymentService.name);
   private readonly gateway: InstanceType<typeof SSLCommerzPayment> | null;
 
   constructor(
@@ -202,58 +210,75 @@ export class ConsultantPaymentService {
       },
     });
 
-    const customerName =
-      user.profile?.fullName?.trim() || 'EasymatchBD Member';
+    const customerName = sslCommerzText(
+      user.profile?.fullName,
+      'EasymatchBD Member',
+    );
     const customerPhone =
       user.phone?.replace(/\D/g, '').slice(-11) || '01700000000';
-    const customerEmail =
-      user.email?.trim() || `${userId}@members.easymatchbd.local`;
-    const customerCity =
-      user.profile?.currentCityTown?.trim() ||
-      user.profile?.currentDistrict?.trim() ||
-      'Dhaka';
-    const customerState =
-      user.profile?.currentDivision?.trim() || 'Dhaka';
+    const customerEmail = sslCommerzCustomerEmail(userId, user.email);
+    const customerCity = sslCommerzText(
+      user.profile?.currentCityTown || user.profile?.currentDistrict,
+      'Dhaka',
+    );
+    const customerState = sslCommerzText(user.profile?.currentDivision, 'Dhaka');
 
-    const initResponse = await this.gateway.init({
-      total_amount: amount.toFixed(2),
-      currency: tariff.currency,
-      tran_id: tranId,
-      success_url: `${callbackBase}/success`,
-      fail_url: `${callbackBase}/fail`,
-      cancel_url: `${callbackBase}/cancel`,
-      ipn_url: `${callbackBase}/ipn`,
-      shipping_method: 'NO',
-      product_name: tariff.labelEn,
-      product_category: 'Consultant',
-      product_profile: 'non-physical-goods',
-      cus_name: customerName,
-      cus_email: customerEmail,
-      cus_add1: 'EasymatchBD',
-      cus_add2: customerCity,
-      cus_city: customerCity,
-      cus_state: customerState,
-      cus_postcode: '1000',
-      cus_country: 'Bangladesh',
-      cus_phone: customerPhone,
-      emi_option: 0,
-      num_of_item: 1,
-      value_a: userId,
-      value_b: connectionId,
-      value_c: serviceType,
-    });
+    let initResponse: SslCommerzInitResponse;
+    try {
+      initResponse = await this.gateway.init({
+        total_amount: amount.toFixed(2),
+        currency: tariff.currency,
+        tran_id: tranId,
+        success_url: `${callbackBase}/success`,
+        fail_url: `${callbackBase}/fail`,
+        cancel_url: `${callbackBase}/cancel`,
+        ipn_url: `${callbackBase}/ipn`,
+        shipping_method: 'NO',
+        product_name: tariff.labelEn,
+        product_category: 'Consultant',
+        product_profile: 'non-physical-goods',
+        cus_name: customerName,
+        cus_email: customerEmail,
+        cus_add1: 'EasymatchBD',
+        cus_add2: customerCity,
+        cus_city: customerCity,
+        cus_state: customerState,
+        cus_postcode: '1000',
+        cus_country: 'Bangladesh',
+        cus_phone: customerPhone,
+        emi_option: 0,
+        num_of_item: 1,
+        value_a: userId,
+        value_b: connectionId,
+        value_c: serviceType,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `SSLCommerz init threw for ${tranId}: ${sslCommerzFailureMessage(error)}`,
+      );
+      await this.prisma.consultantPayment.update({
+        where: { tranId },
+        data: {
+          status: ConsultantPaymentStatus.failed,
+          sslResponse: sslCommerzJson(error),
+          sslStatus: 'INIT_FAILED',
+        },
+      });
+      throw new ServiceUnavailableException(sslCommerzFailureMessage(error));
+    }
 
     if (initResponse.status !== 'SUCCESS' || !initResponse.GatewayPageURL) {
       await this.prisma.consultantPayment.update({
         where: { tranId },
         data: {
           status: ConsultantPaymentStatus.failed,
-          sslResponse: initResponse as Prisma.InputJsonValue,
+          sslResponse: sslCommerzJson(initResponse),
           sslStatus: initResponse.status ?? 'INIT_FAILED',
         },
       });
       throw new BadRequestException(
-        initResponse.failedreason || 'Could not start SSLCommerz checkout.',
+        sslCommerzFailureMessage(initResponse) ||
+          'Could not start SSLCommerz checkout.',
       );
     }
 
@@ -265,7 +290,7 @@ export class ConsultantPaymentService {
           typeof initResponse.sessionkey === 'string'
             ? initResponse.sessionkey
             : null,
-        sslResponse: initResponse as Prisma.InputJsonValue,
+        sslResponse: sslCommerzJson(initResponse),
         sslStatus: initResponse.status,
       },
     });
@@ -341,7 +366,7 @@ export class ConsultantPaymentService {
         data: {
           status: ConsultantPaymentStatus.failed,
           sslStatus: validation.status ?? 'INVALID',
-          sslResponse: validation as Prisma.InputJsonValue,
+          sslResponse: sslCommerzJson(validation),
         },
       });
       return { ok: false as const, payment };
@@ -371,7 +396,7 @@ export class ConsultantPaymentService {
         valId,
         validatedAt: new Date(),
         sslStatus: validation.status,
-        sslResponse: validation as Prisma.InputJsonValue,
+        sslResponse: sslCommerzJson(validation),
       },
     });
 

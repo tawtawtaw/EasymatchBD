@@ -47,6 +47,7 @@ import { invalidateHomeBootstrapCache } from '../discovery/discovery-home-bootst
 import {
   hasSubmittedVerificationPackage,
   isEligibleForVerificationQueue,
+  isNidIncompleteForReview,
   isNidReadyForReview,
   isProfileFullyVerified,
 } from './verification-status';
@@ -269,8 +270,20 @@ export class VerificationService {
           profile.nidDocuments,
           NidDocumentSubject.member,
         ),
+        nidIncomplete: isNidIncompleteForReview(
+          profile,
+          profile.nidDocuments,
+          NidDocumentSubject.member,
+        ),
         creatorNidReadyForReview: isOnBehalfProfile(profile)
           ? isNidReadyForReview(
+              profile,
+              profile.nidDocuments,
+              NidDocumentSubject.creator,
+            )
+          : false,
+        creatorNidIncomplete: isOnBehalfProfile(profile)
+          ? isNidIncompleteForReview(
               profile,
               profile.nidDocuments,
               NidDocumentSubject.creator,
@@ -491,8 +504,20 @@ export class VerificationService {
         profile.nidDocuments,
         NidDocumentSubject.member,
       ),
+      nidIncomplete: isNidIncompleteForReview(
+        profile,
+        profile.nidDocuments,
+        NidDocumentSubject.member,
+      ),
       creatorNidReadyForReview: isOnBehalfProfile(profile)
         ? isNidReadyForReview(
+            profile,
+            profile.nidDocuments,
+            NidDocumentSubject.creator,
+          )
+        : false,
+      creatorNidIncomplete: isOnBehalfProfile(profile)
+        ? isNidIncompleteForReview(
             profile,
             profile.nidDocuments,
             NidDocumentSubject.creator,
@@ -907,7 +932,24 @@ export class VerificationService {
       throw new BadRequestException('NID is already verified');
     }
 
-    if (!isNidReadyForReview(profile, profile.nidDocuments, subject)) {
+    const nidReady = isNidReadyForReview(
+      profile,
+      profile.nidDocuments,
+      subject,
+    );
+    const nidIncomplete = isNidIncompleteForReview(
+      profile,
+      profile.nidDocuments,
+      subject,
+    );
+    if (decision === 'approved' && !nidReady) {
+      throw new BadRequestException(
+        profile.identityDocumentKind === 'passport'
+          ? 'Passport copy must be uploaded before review'
+          : 'Both NID front and back must be uploaded before review',
+      );
+    }
+    if (decision === 'rejected' && !nidReady && !nidIncomplete) {
       throw new BadRequestException(
         profile.identityDocumentKind === 'passport'
           ? 'Passport copy must be uploaded before review'
@@ -917,9 +959,10 @@ export class VerificationService {
 
     if (decision === 'rejected') {
       this.requireRejectionMessage(officerMessage);
-    } else if (!hasSubmittedVerificationPackage(profile)) {
+    }
+    if (!hasSubmittedVerificationPackage(profile)) {
       throw new BadRequestException(
-        'Member has not submitted the profile yet. Approve NID after biodata is submitted.',
+        'Member has not submitted the profile yet. Review NID after biodata is submitted.',
       );
     }
 
@@ -1228,7 +1271,17 @@ export class VerificationService {
         item.subject === 'creator'
           ? NidDocumentSubject.creator
           : NidDocumentSubject.member;
-      if (!isNidReadyForReview(profile, profile.nidDocuments, subject)) {
+      const nidReady = isNidReadyForReview(
+        profile,
+        profile.nidDocuments,
+        subject,
+      );
+      const nidIncomplete = isNidIncompleteForReview(
+        profile,
+        profile.nidDocuments,
+        subject,
+      );
+      if (!nidReady && !(item.decision === 'rejected' && nidIncomplete)) {
         continue;
       }
       await this.reviewNid(

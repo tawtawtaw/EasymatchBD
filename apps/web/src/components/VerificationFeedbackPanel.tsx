@@ -4,8 +4,10 @@ import { useTranslations } from "next-intl";
 import type { VerificationFeedback } from "@/lib/media";
 import {
   isOnBehalfFeedback,
+  packageAwaitingFirstSubmit,
   rejectionMessageForSummaryItem,
   verificationAlertLabelKey,
+  verificationPackageSubmitted,
 } from "@/lib/verification-feedback";
 
 function statusIcon(status: string) {
@@ -16,6 +18,8 @@ function statusIcon(status: string) {
       return "✗";
     case "pending":
       return "…";
+    case "saved":
+      return "•";
     default:
       return "–";
   }
@@ -29,6 +33,8 @@ function statusRowClass(status: string) {
       return "border-red-200 bg-red-50 text-red-900";
     case "pending":
       return "border-amber-200 bg-amber-50 text-amber-950";
+    case "saved":
+      return "border-zinc-200 bg-zinc-50 text-zinc-800";
     default:
       return "border-zinc-200 bg-zinc-50 text-zinc-700";
   }
@@ -97,17 +103,22 @@ export function VerificationFeedbackPanel({
   const unreadAlerts = feedback.alerts.filter((alert) => !alert.readAt);
   const onBehalf = isOnBehalfFeedback(feedback);
   const itemsNeedingMemberAction = feedback.summary.filter(
-    (item) => item.needsAction || item.status === "not_submitted",
+    (item) => item.needsAction,
   );
-  const pendingReviewItems = feedback.awaitingResubmit
-    ? []
-    : feedback.summary.filter(
-        (item) => item.status === "pending" && !item.needsAction,
-      );
+  const awaitingFirstSubmit = packageAwaitingFirstSubmit(feedback.summary);
+  const pendingReviewItems =
+    feedback.awaitingResubmit ||
+    !verificationPackageSubmitted(feedback.summary)
+      ? []
+      : feedback.summary.filter(
+          (item) => item.status === "pending" && !item.needsAction,
+        );
   const showPanel =
     unreadAlerts.length > 0 ||
     (!feedback.isFullyVerified &&
-      (itemsNeedingMemberAction.length > 0 || pendingReviewItems.length > 0));
+      (itemsNeedingMemberAction.length > 0 ||
+        pendingReviewItems.length > 0 ||
+        awaitingFirstSubmit));
 
   if (!showPanel) {
     return null;
@@ -174,6 +185,12 @@ export function VerificationFeedbackPanel({
                 showActionHints
               />
               <p className="mt-2 text-sm">{t("openPhotosTabHint")}</p>
+            </div>
+          )}
+          {!feedback.isFullyVerified && awaitingFirstSubmit && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
+              <p className="font-semibold">{t("readyToSubmitTitle")}</p>
+              <p className="mt-1 text-sm">{t("openPhotosTabSubmitHint")}</p>
             </div>
           )}
           {!feedback.isFullyVerified && pendingReviewItems.length > 0 && (

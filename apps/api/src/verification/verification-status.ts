@@ -185,6 +185,43 @@ export function identityDocumentRequiresBack(
   return kind !== IdentityDocumentKind.passport;
 }
 
+/**
+ * Submitted NID work that cannot be approved yet because a required side is
+ * missing. Officers can reject the uploaded side so the member uploads both.
+ */
+export function isNidIncompleteForReview(
+  profile: Pick<
+    Profile,
+    'nidVerifiedAt' | 'creatorNidVerifiedAt' | 'creationMode'
+  > & {
+    identityDocumentKind?: IdentityDocumentKind | null;
+  },
+  documents: Pick<NidDocument, 'side' | 'status' | 'subject'>[],
+  subject: NidDocumentSubject,
+): boolean {
+  const verifiedAt =
+    subject === NidDocumentSubject.creator
+      ? profile.creatorNidVerifiedAt
+      : profile.nidVerifiedAt;
+  if (verifiedAt) {
+    return false;
+  }
+  if (isNidReadyForReview(profile, documents, subject)) {
+    return false;
+  }
+
+  const sides = requiredNidSides(profile.identityDocumentKind);
+  const scoped = documents.filter((doc) => doc.subject === subject);
+  const missingRequiredSide = sides.some(
+    (side) => !scoped.some((doc) => doc.side === side),
+  );
+  if (!missingRequiredSide) {
+    return false;
+  }
+
+  return scoped.some((doc) => doc.status !== MediaReviewStatus.rejected);
+}
+
 export type VerificationPackageProfile = Pick<
   Profile,
   'creationMode' | 'nidVerifiedAt' | 'creatorNidVerifiedAt'
@@ -301,10 +338,6 @@ export function hasSubmittedVerificationPackage(
 export function isEligibleForVerificationQueue(
   profile: VerificationPackageProfile,
 ): boolean {
-  if (!isVerificationPackageComplete(profile)) {
-    return false;
-  }
-
   // Uploaded media without Submit must not enter the VO queue.
   if (!hasSubmittedVerificationPackage(profile)) {
     return false;
@@ -312,6 +345,28 @@ export function isEligibleForVerificationQueue(
 
   // Replacing a rejected photo or NID must wait for Resubmit.
   if (packageAwaitingMemberResubmit(profile)) {
+    return false;
+  }
+
+  // A submitted profile can lose a NID side after review of the other items.
+  // Keep it queued so officers can reject the incomplete ID.
+  if (
+    isNidIncompleteForReview(
+      profile,
+      profile.nidDocuments,
+      NidDocumentSubject.member,
+    ) ||
+    (isOnBehalfProfile(profile) &&
+      isNidIncompleteForReview(
+        profile,
+        profile.nidDocuments,
+        NidDocumentSubject.creator,
+      ))
+  ) {
+    return true;
+  }
+
+  if (!isVerificationPackageComplete(profile)) {
     return false;
   }
 

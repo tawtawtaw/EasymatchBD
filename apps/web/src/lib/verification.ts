@@ -30,7 +30,9 @@ export type VerificationQueueItem = {
   creatorNidVerifiedAt: string | null;
   pendingPhotoCount: number;
   nidReadyForReview: boolean;
+  nidIncomplete?: boolean;
   creatorNidReadyForReview: boolean;
+  creatorNidIncomplete?: boolean;
   biodataPending: boolean;
   updatedAt: string;
 };
@@ -193,7 +195,9 @@ export type VerificationSubmission = {
   profileBiodataReviewedBy?: VerificationReviewer | null;
   verificationFeedback?: import("@/lib/media").VerificationFeedback | null;
   nidReadyForReview: boolean;
+  nidIncomplete?: boolean;
   creatorNidReadyForReview: boolean;
+  creatorNidIncomplete?: boolean;
   personal: VerificationPersonal;
   marital: VerificationMarital;
   familyInfo: VerificationFamilyInfo | null;

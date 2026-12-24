@@ -153,3 +153,45 @@ export function rejectionMessageForCategory(
   });
   return match?.officerMessage?.trim() ?? null;
 }
+
+/** Photo and NID are uploaded, but the member has not submitted the package yet. */
+export function packageAwaitingFirstSubmit(
+  summary: VerificationSummaryItem[],
+): boolean {
+  if (summary.some((item) => item.needsAction)) return false;
+  const biodata = summary.find((item) => item.category === "biodata");
+  if (biodata?.status !== "not_submitted") return false;
+
+  const photo = summary.find((item) => item.labelKey === "photoPrimary");
+  if (photo?.status !== "saved" && photo?.status !== "approved") return false;
+
+  const requiredNid = summary.find(
+    (item) => item.labelKey === "nid" || item.labelKey === "creatorNid",
+  );
+  if (requiredNid?.status !== "saved" && requiredNid?.status !== "approved") {
+    return false;
+  }
+
+  const phone = summary.find((item) => item.labelKey === "foreignPhone");
+  if (
+    phone &&
+    phone.status !== "saved" &&
+    phone.status !== "approved" &&
+    phone.status !== "pending"
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+export function verificationPackageSubmitted(
+  summary: VerificationSummaryItem[],
+): boolean {
+  const biodata = summary.find((item) => item.category === "biodata");
+  return (
+    biodata?.status === "pending" ||
+    biodata?.status === "approved" ||
+    biodata?.status === "rejected"
+  );
+}

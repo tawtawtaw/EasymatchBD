@@ -144,6 +144,31 @@ export function isAwaitingForeignPhoneReview(media: ProfileMedia) {
   );
 }
 
+export type VerifiedAmendmentCopy =
+  | "extraPhotos"
+  | "passportPhoto"
+  | "biodata"
+  | "profileChanges";
+
+/** Pick submit copy for a verified profile from the changes actually waiting. */
+export function verifiedAmendmentCopy(
+  media: Pick<ProfileMedia, "photos">,
+  amendmentDirty: boolean,
+): VerifiedAmendmentCopy {
+  const pendingPrimary = media.photos.some(
+    (photo) => photo.type === "primary" && photo.status === "pending",
+  );
+  const pendingGallery = media.photos.some(
+    (photo) => photo.type === "gallery" && photo.status === "pending",
+  );
+  const changeCount =
+    Number(pendingPrimary) + Number(pendingGallery) + Number(amendmentDirty);
+  if (changeCount > 1) return "profileChanges";
+  if (amendmentDirty) return "biodata";
+  if (pendingPrimary) return "passportPhoto";
+  return "extraPhotos";
+}
+
 export function computeVerificationSubmitState(
   media: ProfileMedia,
   options?: {

@@ -70,12 +70,44 @@ function isPackageCompleteForPendingReview(detail: {
   return true;
 }
 
+export function nidIncompleteForReview(detail: {
+  creationMode?: "self" | "on_behalf" | "staff_assisted" | null;
+  identityDocumentKind?: "nid" | "passport" | null;
+  nidVerifiedAt?: string | null;
+  creatorNidVerifiedAt?: string | null;
+  nidDocuments?: {
+    side?: "front" | "back";
+    subject?: "member" | "creator";
+    status: "pending" | "approved" | "rejected";
+  }[];
+}, subject: "member" | "creator"): boolean {
+  const verifiedAt =
+    subject === "creator" ? detail.creatorNidVerifiedAt : detail.nidVerifiedAt;
+  if (verifiedAt) return false;
+
+  const docs = (detail.nidDocuments ?? []).filter(
+    (doc) => (doc.subject ?? "member") === subject,
+  );
+  const needsBack = detail.identityDocumentKind !== "passport";
+  const hasFront = docs.some((doc) => doc.side === "front");
+  const hasBack = docs.some((doc) => doc.side === "back");
+  const ready =
+    hasFront &&
+    (!needsBack || hasBack) &&
+    docs.some((doc) => doc.status === "pending");
+  if (ready) return false;
+  if (hasFront && (!needsBack || hasBack)) return false;
+  return docs.some((doc) => doc.status !== "rejected");
+}
+
 export function pendingReviewReasonsFromSubmission(detail: {
   creationMode?: "self" | "on_behalf" | "staff_assisted" | null;
   identityDocumentKind?: "nid" | "passport" | null;
   phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
   phone?: string | null;
   profileBiodataReviewStatus?: "pending" | "approved" | "rejected" | null;
+  nidVerifiedAt?: string | null;
+  creatorNidVerifiedAt?: string | null;
   photos?: { type?: "primary" | "gallery"; status: "pending" | "approved" | "rejected" }[];
   nidDocuments?: {
     side?: "front" | "back";
@@ -83,6 +115,18 @@ export function pendingReviewReasonsFromSubmission(detail: {
     status: "pending" | "approved" | "rejected";
   }[];
 }): AdminNeedsChangeReason[] {
+  const submitted =
+    detail.profileBiodataReviewStatus === "pending" ||
+    detail.profileBiodataReviewStatus === "approved" ||
+    detail.profileBiodataReviewStatus === "rejected";
+  if (!submitted) return [];
+  if (
+    nidIncompleteForReview(detail, "member") ||
+    (detail.creationMode === "on_behalf" &&
+      nidIncompleteForReview(detail, "creator"))
+  ) {
+    return ["identity"];
+  }
   if (!isPackageCompleteForPendingReview(detail)) return [];
   // Must have clicked Submit at least once (biodata pending or already approved).
   if (

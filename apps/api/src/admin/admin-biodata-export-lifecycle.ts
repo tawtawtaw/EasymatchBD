@@ -9,6 +9,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import {
   hasSubmittedVerificationPackage,
+  isNidIncompleteForReview,
   isVerificationPackageComplete,
   packageAwaitingMemberResubmit,
 } from '../verification/verification-status';
@@ -294,10 +295,27 @@ function hasPendingReviewWork(profile: ExportLifecycleProfile): boolean {
   };
 
   if (
-    !isVerificationPackageComplete(packageProfile) ||
     !hasSubmittedVerificationPackage(packageProfile) ||
     packageAwaitingMemberResubmit(packageProfile)
   ) {
+    return false;
+  }
+  if (
+    isNidIncompleteForReview(
+      packageProfile,
+      profile.nidDocuments,
+      NidDocumentSubject.member,
+    ) ||
+    (profile.creationMode === ProfileCreationMode.on_behalf &&
+      isNidIncompleteForReview(
+        packageProfile,
+        profile.nidDocuments,
+        NidDocumentSubject.creator,
+      ))
+  ) {
+    return true;
+  }
+  if (!isVerificationPackageComplete(packageProfile)) {
     return false;
   }
 

@@ -1,11 +1,12 @@
 import {
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  forwardRef,
 } from '@nestjs/common';
 import {
   ConsultantEngagementStatus,
-  MediaReviewStatus,
   MemberComplaintStatus,
   ProfileDeletionRequestStatus,
   StaffNotificationType,
@@ -18,21 +19,7 @@ import {
   UserRole as SharedUserRole,
 } from '@easymatch/shared';
 import { PrismaService } from '../prisma/prisma.service';
-
-const verificationBiodataQueueWhere = {
-  user: { isActive: true },
-  profileBiodataReviewStatus: MediaReviewStatus.pending,
-};
-
-/** Phone-only edits after biodata approval — excludes new submissions still in main queue. */
-const foreignPhoneQueueWhere = {
-  isActive: true,
-  phoneReviewStatus: MediaReviewStatus.pending,
-  phone: { not: null },
-  profile: {
-    profileBiodataReviewStatus: MediaReviewStatus.approved,
-  },
-};
+import { VerificationService } from '../verification/verification.service';
 
 export type StaffAlertsSummary = {
   verificationPending: number;
@@ -62,7 +49,11 @@ export class StaffAlertsService {
     { expiresAt: number; value: StaffAlertsSummary }
   >();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => VerificationService))
+    private readonly verificationService: VerificationService,
+  ) {}
 
   assertStaffRole(role: string) {
     if (!isStaffRole(role)) {
@@ -113,18 +104,14 @@ export class StaffAlertsService {
       isSuperAdminRole(role) || isVerificationOfficerRole(role);
 
     const [
-      biodataPending,
-      phonePending,
+      verificationPending,
       complaintsUnassigned,
       consultantCasesQueued,
       deletionRequestsPending,
       unreadNotifications,
     ] = await Promise.all([
       canReviewVerification
-        ? this.prisma.profile.count({ where: verificationBiodataQueueWhere })
-        : Promise.resolve(0),
-      canReviewVerification
-        ? this.prisma.user.count({ where: foreignPhoneQueueWhere })
+        ? this.verificationService.getQueue().then((queue) => queue.length)
         : Promise.resolve(0),
       isSuperAdminRole(role) || role === SharedUserRole.MARRIAGE_CONSULTANT
         ? this.prisma.memberComplaint.count({
@@ -148,7 +135,7 @@ export class StaffAlertsService {
     ]);
 
     const value = {
-      verificationPending: biodataPending + phonePending,
+      verificationPending,
       complaintsUnassigned,
       consultantCasesQueued,
       deletionRequestsPending,
