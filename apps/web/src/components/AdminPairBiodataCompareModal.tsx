@@ -9,6 +9,7 @@ import {
   showHasBeardField,
   showHijabPracticeField,
   showSmokingHabitField,
+  displayPrimaryPhoto,
 } from "@easymatch/shared";
 import { AuthenticatedBlobImage } from "@/components/AuthenticatedBlobImage";
 import {
@@ -111,11 +112,7 @@ function display(value: string | number | boolean | null | undefined) {
 }
 
 function primaryPhoto(submission: VerificationSubmission) {
-  return (
-    submission.photos.find((photo) => photo.type === "primary") ??
-    submission.photos[0] ??
-    null
-  );
+  return displayPrimaryPhoto(submission.photos) ?? submission.photos[0] ?? null;
 }
 
 function formatAddress(

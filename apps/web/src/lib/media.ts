@@ -85,6 +85,7 @@ export type ProfileMedia = {
   profileBiodataReviewStatus: MediaReviewStatus | null;
   profileBiodataReviewedAt: string | null;
   verificationSubmittedAt: string | null;
+  biodataAmendmentPending?: boolean;
   photos: ProfilePhoto[];
   nidDocuments: NidDocument[];
   nidStatus: NidStatus;
@@ -173,7 +174,13 @@ function authOnlyHeaders(token: string) {
   return { Authorization: `Bearer ${token}` };
 }
 
-export async function getVerificationFeedback(token: string) {
+export async function getVerificationFeedback(
+  token: string,
+  options?: { forceFresh?: boolean },
+) {
+  if (options?.forceFresh) {
+    invalidateDedupeCache("verification-feedback:");
+  }
   return dedupeRequest(
     `verification-feedback:${token}`,
     async () => {
@@ -198,7 +205,9 @@ export async function dismissVerificationAlerts(
     },
     body: JSON.stringify({ alertIds }),
   });
-  return parseResponse<{ dismissed: number }>(res);
+  const result = await parseResponse<{ dismissed: number }>(res);
+  invalidateProfileMediaCaches();
+  return result;
 }
 
 export async function submitForVerification(token: string) {

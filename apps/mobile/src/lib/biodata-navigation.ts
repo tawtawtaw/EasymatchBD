@@ -5,6 +5,8 @@ import {
   type BiodataFlowScreen,
 } from "./biodata-required";
 import { syncMemberProfileStateAfterMutation } from "./member-status-refresh";
+import { markProfileAmendmentDirty } from "./profile-amendment";
+import { useAuthStore } from "../store/authStore";
 import { useOnboardingStore } from "../store/onboardingStore";
 
 export type { BiodataFlowScreen };
@@ -48,6 +50,8 @@ export async function advanceAfterBiodataSave(options: {
   refreshOnboarding: (locale?: AppLocale) => Promise<void>;
   completionMissing?: string[];
   completionPercent?: number;
+  biodataReviewStatus?: string | null;
+  isVerified?: boolean;
 }) {
   if (options.completionMissing) {
     const bootstrap = useOnboardingStore.getState().bootstrap;
@@ -77,4 +81,20 @@ export async function advanceAfterBiodataSave(options: {
   }
 
   await syncMemberProfileStateAfterMutation(options.locale);
+
+  const session = useAuthStore.getState();
+  const biodataAlreadyApproved =
+    options.biodataReviewStatus === "approved" ||
+    options.isVerified === true ||
+    session.user?.profile?.isVerified === true ||
+    session.user?.isVerified === true;
+
+  // Approved biodata stays approved until the member submits the edit.
+  // Keep the dirty flag even if setup state is stale so the submit action can appear.
+  if (!options.isOnboardingSetup || biodataAlreadyApproved) {
+    await markProfileAmendmentDirty(
+      session.user?.profile?.id ?? null,
+      session.user?.id ?? null,
+    );
+  }
 }

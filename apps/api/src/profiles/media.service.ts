@@ -11,10 +11,11 @@ import {
   ProfilePhotoType,
   Prisma,
 } from '@prisma/client';
-import { buildVerificationBiodataChanges, isOnBehalfProfile, type GallerySlot, resolveGalleryUploadSortOrder, canAddOtherGalleryPhoto, splitGalleryPhotos, planOtherGallerySortOrders, type PhotoVariant } from '@easymatch/shared';
+import { buildVerificationBiodataChanges, isOnBehalfProfile, photosVisibleToMember, rejectedPhotoBlocksVerificationSubmit, type GallerySlot, resolveGalleryUploadSortOrder, canAddOtherGalleryPhoto, splitGalleryPhotos, planOtherGallerySortOrders, type PhotoVariant } from '@easymatch/shared';
 import {
   hasSubmittedVerificationPackage,
   identityDocumentRequiresBack,
+  isProfileFullyVerified,
 } from '../verification/verification-status';
 import {
   buildVerificationBiodataSnapshotFromProfile,
@@ -36,6 +37,7 @@ import { invalidateDiscoveryListCache } from '../discovery/discovery-list-cache'
 import { VerificationAlertsService } from '../verification/verification-alerts.service';
 import { StaffNotificationService } from '../staff/staff-notification.service';
 import { ProfilesService } from './profiles.service';
+import { invalidateHomeBootstrapCache } from '../discovery/discovery-home-bootstrap-cache';
 
 type UploadedFile = {
   buffer: Buffer;
@@ -111,6 +113,8 @@ type MediaSummaryResponse = {
   profileBiodataReviewStatus: MediaReviewStatus | null;
   profileBiodataReviewedAt: Date | null;
   verificationSubmittedAt: string | null;
+  /** Approved biodata was edited and still needs Submit from Photos & Verification. */
+  biodataAmendmentPending: boolean;
   photos: Array<{
     id: string;
     type: ProfilePhotoType;
@@ -149,6 +153,7 @@ export class MediaService {
     string,
     { expiresAt: number; value: MediaSummaryResponse }
   >();
+  private readonly mediaSummaryCacheGeneration = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -160,14 +165,35 @@ export class MediaService {
   ) {}
 
   async getMediaSummary(userId: string): Promise<MediaSummaryResponse> {
-    const cached = this.mediaSummaryCache.get(userId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.value;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const cached = this.mediaSummaryCache.get(userId);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.value;
+      }
+
+      const generation = this.mediaSummaryCacheGeneration.get(userId) ?? 0;
+      const payload = await this.buildMediaSummary(userId);
+      // A submit or review can finish while this read is in flight. Do not
+      // put that older summary back in the cache, or Submit appears again.
+      if ((this.mediaSummaryCacheGeneration.get(userId) ?? 0) === generation) {
+        this.mediaSummaryCache.set(userId, {
+          expiresAt: Date.now() + MEDIA_SUMMARY_CACHE_TTL_MS,
+          value: payload,
+        });
+        return payload;
+      }
     }
 
+    return this.buildMediaSummary(userId);
+  }
+
+  private async buildMediaSummary(
+    userId: string,
+  ): Promise<MediaSummaryResponse> {
     const profile = await this.ensureProfileWithMedia(userId);
+    const visiblePhotos = photosVisibleToMember(profile.photos);
     const feedback = await this.verificationAlerts.getFeedbackForProfile(
-      profile,
+      { ...profile, photos: visiblePhotos },
       userId,
     );
 
@@ -175,6 +201,9 @@ export class MediaService {
       !!profile.user.emailVerifiedAt &&
       (profile.user.phoneReviewStatus != null || !profile.user.phoneVerifiedAt);
     const allowsPassportIdentity = !!profile.user.emailVerifiedAt;
+    const biodataAmendmentPending =
+      profile.profileBiodataReviewStatus === MediaReviewStatus.approved &&
+      (await this.hasBiodataChangesSinceApproval(profile.id));
 
     const payload = {
       creationMode: profile.creationMode,
@@ -188,7 +217,8 @@ export class MediaService {
       profileBiodataReviewedAt: profile.profileBiodataReviewedAt,
       verificationSubmittedAt:
         profile.verificationSubmittedAt?.toISOString() ?? null,
-      photos: profile.photos.map((photo) => this.toPhotoDto(photo)),
+      biodataAmendmentPending,
+      photos: visiblePhotos.map((photo) => this.toPhotoDto(photo)),
       nidDocuments: profile.nidDocuments.map((doc) => this.toNidDto(doc)),
       nidStatus: this.resolveNidStatus(
         profile,
@@ -210,11 +240,6 @@ export class MediaService {
       verificationFeedback: feedback,
     };
 
-    this.mediaSummaryCache.set(userId, {
-      expiresAt: Date.now() + MEDIA_SUMMARY_CACHE_TTL_MS,
-      value: payload,
-    });
-
     return payload;
   }
 
@@ -222,8 +247,10 @@ export class MediaService {
     return this.verificationAlerts.getFeedback(userId);
   }
 
-  dismissVerificationAlerts(userId: string, alertIds?: string[]) {
-    return this.verificationAlerts.dismissAlerts(userId, alertIds);
+  async dismissVerificationAlerts(userId: string, alertIds?: string[]) {
+    const result = await this.verificationAlerts.dismissAlerts(userId, alertIds);
+    this.invalidateMediaSummaryCache(userId);
+    return result;
   }
 
   async submitForVerification(userId: string) {
@@ -316,17 +343,39 @@ export class MediaService {
       }
     }
 
+    const approvedPrimary = photos.some(
+      (photo) =>
+        photo.type === ProfilePhotoType.primary &&
+        photo.status === MediaReviewStatus.approved,
+    );
     const rejectedPrimary = photos.some(
       (photo) =>
         photo.type === ProfilePhotoType.primary &&
         photo.status === MediaReviewStatus.rejected,
     );
-    if (rejectedPrimary) {
+    const pendingPrimary = photos.some(
+      (photo) =>
+        photo.type === ProfilePhotoType.primary &&
+        photo.status === MediaReviewStatus.pending,
+    );
+    if (rejectedPrimary && !approvedPrimary && !pendingPrimary) {
       throw new BadRequestException(
         'Replace the rejected passport photo before submitting',
       );
     }
-    if (photos.some((photo) => photo.status === MediaReviewStatus.rejected)) {
+    if (rejectedPrimary && approvedPrimary) {
+      for (const photo of photos) {
+        if (
+          photo.type === ProfilePhotoType.primary &&
+          photo.status === MediaReviewStatus.rejected
+        ) {
+          await this.deletePhotoRecord(photo.id, profile.id);
+        }
+      }
+    }
+    // Family and other photos are optional. A declined extra photo must not
+    // block a verified member from submitting a biodata change.
+    if (rejectedPhotoBlocksVerificationSubmit(photos)) {
       throw new BadRequestException(
         'Replace or remove rejected photos before submitting',
       );
@@ -550,11 +599,25 @@ export class MediaService {
     const profile = await this.ensureProfile(userId);
 
     if (type === ProfilePhotoType.primary) {
-      const existingPrimary = await this.prisma.profilePhoto.findFirst({
+      const existingPrimaries = await this.prisma.profilePhoto.findMany({
         where: { profileId: profile.id, type: ProfilePhotoType.primary },
       });
-      if (existingPrimary) {
-        await this.deletePhotoRecord(existingPrimary.id, profile.id);
+      const approvedPrimary = existingPrimaries.find(
+        (photo) => photo.status === MediaReviewStatus.approved,
+      );
+      const rejectedPrimary = existingPrimaries
+        .filter((photo) => photo.status === MediaReviewStatus.rejected)
+        .sort(
+          (left, right) =>
+            right.createdAt.getTime() - left.createdAt.getTime(),
+        )[0];
+      // Keep the passport photo already on the profile until the replacement
+      // is approved. A rejected photo still has to stay, or a later rejection
+      // cannot put the earlier photo back.
+      const keptPrimary = approvedPrimary ?? rejectedPrimary;
+      for (const photo of existingPrimaries) {
+        if (keptPrimary && photo.id === keptPrimary.id) continue;
+        await this.deletePhotoRecord(photo.id, profile.id);
       }
     } else {
       const slot = gallerySlot ?? 'other';
@@ -632,7 +695,51 @@ export class MediaService {
     }
     await this.deletePhotoRecord(photoId, profile.id);
     this.invalidateMediaSummaryCache(userId);
+    if (photo.type === ProfilePhotoType.primary) {
+      await this.refreshVerificationAfterPrimaryChange(profile.id, userId);
+    }
     return { deleted: true };
+  }
+
+  /** Restore verification if the member drops a rejected passport-photo replacement. */
+  private async refreshVerificationAfterPrimaryChange(
+    profileId: string,
+    userId: string,
+  ) {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      include: {
+        photos: true,
+        nidDocuments: true,
+        user: {
+          select: {
+            emailVerifiedAt: true,
+            phoneVerifiedAt: true,
+            phoneReviewStatus: true,
+          },
+        },
+      },
+    });
+    if (!profile) return;
+
+    const isVerified = isProfileFullyVerified(profile);
+    const verifiedOnBehalf = isVerified && isOnBehalfProfile(profile);
+    if (
+      profile.isVerified !== isVerified ||
+      profile.verifiedOnBehalf !== verifiedOnBehalf
+    ) {
+      await this.prisma.profile.update({
+        where: { id: profileId },
+        data: {
+          isVerified,
+          verifiedOnBehalf,
+          verifiedAt: isVerified ? new Date() : null,
+          verifiedById: isVerified ? profile.verifiedById : null,
+        },
+      });
+    }
+    invalidateHomeBootstrapCache(userId);
+    this.invalidateMediaSummaryCache(userId);
   }
 
   async setPrimaryPhoto(userId: string, photoId: string) {
@@ -645,6 +752,12 @@ export class MediaService {
     }
 
     const existingPrimary = await this.prisma.profilePhoto.findFirst({
+      where: {
+        profileId: profile.id,
+        type: ProfilePhotoType.primary,
+        status: MediaReviewStatus.approved,
+      },
+    }) ?? await this.prisma.profilePhoto.findFirst({
       where: { profileId: profile.id, type: ProfilePhotoType.primary },
     });
 
@@ -877,6 +990,20 @@ export class MediaService {
     return this.listGalleryPhotos(profileId);
   }
 
+  /** After a replacement passport photo is approved, drop the previous primary. */
+  async retireSupersededPrimaryPhotos(profileId: string, keepPhotoId: string) {
+    const extras = await this.prisma.profilePhoto.findMany({
+      where: {
+        profileId,
+        type: ProfilePhotoType.primary,
+        id: { not: keepPhotoId },
+      },
+    });
+    for (const photo of extras) {
+      await this.deletePhotoRecord(photo.id, profileId);
+    }
+  }
+
   private async deletePhotoRecord(photoId: string, profileId: string) {
     const photo = await this.prisma.profilePhoto.findFirst({
       where: { id: photoId, profileId },
@@ -946,6 +1073,10 @@ export class MediaService {
 
   private invalidateMediaSummaryCache(userId: string) {
     this.mediaSummaryCache.delete(userId);
+    this.mediaSummaryCacheGeneration.set(
+      userId,
+      (this.mediaSummaryCacheGeneration.get(userId) ?? 0) + 1,
+    );
     this.profilesService.invalidateMemberProfileCaches(userId);
     invalidateDiscoveryListCache(userId);
   }

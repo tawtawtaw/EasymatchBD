@@ -9,6 +9,7 @@ import {
 import {
   isEligibleForVerificationQueue,
   isNidIncompleteForReview,
+  isProfileFullyVerified,
   isVerificationPackageComplete,
 } from './verification-status';
 
@@ -348,6 +349,72 @@ describe('isEligibleForVerificationQueue', () => {
             {
               type: ProfilePhotoType.primary,
               status: MediaReviewStatus.approved,
+            },
+          ],
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('stays fully verified when a declined passport replacement is still on the profile', () => {
+    expect(
+      isProfileFullyVerified(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.approved,
+          nidVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+          photos: [
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.approved,
+            },
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.rejected,
+            },
+          ],
+          nidDocuments: [
+            {
+              side: NidDocumentSide.front,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+            {
+              side: NidDocumentSide.back,
+              status: MediaReviewStatus.approved,
+              subject: NidDocumentSubject.member,
+            },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('is not fully verified while a passport-photo replacement is pending', () => {
+    expect(
+      isProfileFullyVerified(
+        baseProfile({
+          profileBiodataReviewStatus: MediaReviewStatus.approved,
+          nidVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
+          photos: [
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.approved,
+            },
+            {
+              type: ProfilePhotoType.primary,
+              status: MediaReviewStatus.pending,
             },
           ],
           nidDocuments: [

@@ -87,4 +87,33 @@ describe('VerificationAlertsService.buildSummary', () => {
       'pending',
     );
   });
+
+  it('keeps the approved passport photo after a replacement is declined', () => {
+    const summary = service.buildSummary(
+      uploadedProfile({
+        profileBiodataReviewStatus: MediaReviewStatus.approved,
+        verificationSubmittedAt: new Date('2026-12-24T18:50:00.000Z'),
+        photos: [
+          {
+            id: 'photo-approved',
+            type: ProfilePhotoType.primary,
+            status: MediaReviewStatus.approved,
+            createdAt: new Date('2026-12-24T18:43:13.000Z'),
+          },
+          {
+            id: 'photo-declined',
+            type: ProfilePhotoType.primary,
+            status: MediaReviewStatus.rejected,
+            createdAt: new Date('2026-12-25T19:06:39.000Z'),
+          },
+        ],
+      }),
+    );
+
+    expect(summary.find((item) => item.labelKey === 'photoPrimary')).toMatchObject({
+      status: 'approved',
+      photoId: 'photo-approved',
+      needsAction: false,
+    });
+  });
 });

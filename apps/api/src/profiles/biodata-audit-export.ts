@@ -1,5 +1,5 @@
 import { PrivacyLevel } from '@easymatch/shared';
-import { ProfilePhotoType } from '@prisma/client';
+import { MediaReviewStatus, ProfilePhotoType } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import {
   buildVisibleProfileView,
@@ -50,9 +50,13 @@ export function buildAuditBiodataExport(
     { includeOwnerPhone: true },
   );
 
-  const primaryPhoto = profile.photos.find(
-    (photo) => photo.type === ProfilePhotoType.primary,
-  );
+  const primaryPhoto =
+    profile.photos.find(
+      (photo) =>
+        photo.type === ProfilePhotoType.primary &&
+        photo.status === MediaReviewStatus.approved,
+    ) ??
+    profile.photos.find((photo) => photo.type === ProfilePhotoType.primary);
   const galleryPhotoIds = profile.photos
     .filter((photo) => photo.type === ProfilePhotoType.gallery)
     .sort((a, b) => a.sortOrder - b.sortOrder)

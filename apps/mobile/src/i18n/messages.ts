@@ -184,6 +184,7 @@ const discoveryProfile = {
     connectedBadge: "Connected",
     mutualInterest: "Mutual interest — you are connected!",
     sendInterestError: "Could not send interest",
+
     personalInformation: "Personal information",
     noPersonalFields: "No personal fields visible at this privacy level.",
     status: "Status",
@@ -220,6 +221,7 @@ const discoveryProfile = {
     connectedBadge: "সংযুক্ত",
     mutualInterest: "পারস্পরিক আগ্রহ — আপনি সংযুক্ত!",
     sendInterestError: "আগ্রহ পাঠানো যায়নি",
+
     personalInformation: "ব্যক্তিগত তথ্য",
     noPersonalFields: "এই গোপনীয়তা স্তরে কোনো ব্যক্তিগত ক্ষেত্র দেখা যাচ্ছে না।",
     status: "অবস্থা",
@@ -725,6 +727,9 @@ const profileHome = {
     editMarital: "Edit marital information",
     editPartner: "Edit partner preferences",
     editPhotos: "Photos & verification",
+    submitBiodataChanges: "Submit biodata for review",
+    submitBiodataChangesHint:
+      "Your biodata changes are saved. Submit them so a verification officer can review them.",
     signOut: "Sign out",
     andMore: "and {count} more…",
     upgradeMembership: "Upgrade membership",
@@ -758,6 +763,9 @@ const profileHome = {
     editMarital: "বৈবাহিক তথ্য সম্পাদনা",
     editPartner: "পছন্দের তথ্য সম্পাদনা",
     editPhotos: "ছবি ও যাচাই",
+    submitBiodataChanges: "বায়োডাটা পর্যালোচনার জন্য জমা দিন",
+    submitBiodataChangesHint:
+      "আপনার বায়োডাটা পরিবর্তন সংরক্ষিত হয়েছে। যাচাই কর্মকর্তা যেন দেখতে পারেন, সেগুলো জমা দিন।",
     signOut: "সাইন আউট",
     andMore: "আরও {count} টি…",
     upgradeMembership: "সদস্যতা আপগ্রেড",
@@ -1044,6 +1052,10 @@ const profileMedia = {
       "Your NID (profile creator) was rejected. Re-upload front and back images before resubmitting.",
     submitRejectedMemberNid:
       "The member's NID was rejected. Re-upload front and back images before resubmitting.",
+    submitRejectedPassportPhoto:
+      "Your passport photo was rejected. Replace it before resubmitting.",
+    submitRejectedPhotos:
+      "Replace or remove rejected photos before resubmitting.",
     submitNotQueued:
       "Your submission was not queued. Re-upload any rejected documents and try again.",
     uploaded: "Uploaded successfully",
@@ -1087,6 +1099,10 @@ const profileMedia = {
     yes: "Yes",
     no: "No",
     primaryPhoto: "Primary photo",
+    currentApprovedPhoto: "Earlier photo",
+    newPassportPhoto: "New photo",
+    passportCompareHint:
+      "Your earlier photo stays on the profile until the new photo is approved.",
     noPrimaryPhoto: "No primary photo yet",
     uploadPrimary: "Upload primary photo",
     replacePrimary: "Replace primary photo",
@@ -1127,6 +1143,7 @@ const profileMedia = {
     upload: "Upload",
     replace: "Replace",
     nidHint: "Upload clear photos or PDF of your NID. Admin will review before verification.",
+    nidLocked: "Your NID has been verified and can no longer be changed.",
     submitVerification: "Submit for verification",
     continueToOverview: "Continue to profile overview",
     creatorNidTitle: "Your NID (profile creator)",
@@ -1135,16 +1152,29 @@ const profileMedia = {
     memberNidHint: "Upload the member's NID if available. Not required for verification.",
     readyToSubmitTitle: "Ready to submit",
     readyToSubmitHint: "Your photos and NID documents are uploaded. Submit when ready for officer review.",
+    openPhotosTabSubmitHint: "Open Photos to submit your profile for review.",
     extraPhotosReadyTitle: "Submit extra photos",
     extraPhotosReadyHint:
       "Your extra photos are saved. Submit them so a verification officer can approve them. Connected members will not see them until they are approved.",
     extraPhotosSavedHint:
       "Photo saved. Submit extra photos for review so a verification officer can approve them. Connected members will not see them until then.",
+    passportPhotoReadyTitle: "Submit passport photo",
+    passportPhotoReadyHint:
+      "Your new passport photo is saved. Submit it so a verification officer can approve it. Connected members will not see it until it is approved.",
+    biodataAmendmentReadyTitle: "Submit biodata changes",
+    biodataAmendmentReadyHint:
+      "Your biodata changes are saved. Submit them so a verification officer can review them.",
+    profileChangesReadyTitle: "Submit profile changes",
+    profileChangesReadyHint:
+      "Your profile changes are saved. Submit them so a verification officer can review them.",
     resubmitForReview: "Resubmit for verification",
     pendingReviewButton: "Pending review",
     verifiedButton: "Profile verified",
     submitForReview: "Submit for verification",
     submitExtraPhotos: "Submit extra photos for review",
+    submitPassportPhoto: "Submit passport photo for review",
+    submitBiodataAmendment: "Submit biodata for review",
+    submitProfileChanges: "Submit changes for review",
     packageIncompleteHint: "Upload a passport photo and both sides of the required NID before submitting.",
     foreignPhoneTitle: "Contact mobile (abroad / return home)",
     foreignPhoneHint:
@@ -1199,6 +1229,7 @@ const profileMedia = {
     },
     summaryStatus: {
       not_submitted: "Not submitted",
+      saved: "Saved — submit for review",
       pending: "Pending officer review",
       approved: "Approved",
       rejected: "Rejected",
@@ -1225,6 +1256,8 @@ const profileMedia = {
       photo_approved_primary: "Your passport-size photo was approved.",
       photo_approved_gallery: "Your other or family photo was approved.",
       photo_rejected_primary: "Your passport-size photo was rejected. Upload a clearer photo.",
+      passportReplacementDeclined:
+        "The new passport photo was declined. Your earlier photo is shown again.",
       photo_rejected_gallery: "Your other or family photo was rejected. Replace or remove it.",
       phone_approved: "Your foreign mobile number was approved.",
       phone_rejected:
@@ -1245,6 +1278,10 @@ const profileMedia = {
       "আপনার এনআইডি (প্রোফাইল তৈরিকারী) প্রত্যাখ্যান হয়েছে। পুনরায় জমা দেওয়ার আগে সামনে ও পেছনের ছবি আবার আপলোড করুন।",
     submitRejectedMemberNid:
       "সদস্যের এনআইডি প্রত্যাখ্যান হয়েছে। পুনরায় জমা দেওয়ার আগে সামনে ও পেছনের ছবি আবার আপলোড করুন।",
+    submitRejectedPassportPhoto:
+      "আপনার পাসপোর্ট ছবি প্রত্যাখ্যান হয়েছে। পুনরায় জমা দেওয়ার আগে ছবিটি বদলান।",
+    submitRejectedPhotos:
+      "পুনরায় জমা দেওয়ার আগে প্রত্যাখ্যাত ছবি বদলান বা সরিয়ে ফেলুন।",
     submitNotQueued:
       "আপনার জমা যাচাই সারিতে যুক্ত হয়নি। প্রত্যাখ্যাত নথি আবার আপলোড করে চেষ্টা করুন।",
     uploaded: "সফলভাবে আপলোড হয়েছে",
@@ -1288,6 +1325,10 @@ const profileMedia = {
     yes: "হ্যাঁ",
     no: "না",
     primaryPhoto: "প্রধান ছবি",
+    currentApprovedPhoto: "আগের ছবি",
+    newPassportPhoto: "নতুন ছবি",
+    passportCompareHint:
+      "নতুন ছবি অনুমোদিত না হওয়া পর্যন্ত আগের ছবি প্রোফাইলে থাকবে।",
     noPrimaryPhoto: "এখনো প্রধান ছবি নেই",
     uploadPrimary: "প্রধান ছবি আপলোড",
     replacePrimary: "প্রধান ছবি পরিবর্তন",
@@ -1328,6 +1369,7 @@ const profileMedia = {
     upload: "আপলোড",
     replace: "পরিবর্তন",
     nidHint: "এনআইডির স্পষ্ট ছবি বা PDF আপলোড করুন। যাচাইয়ের আগে অ্যাডমিন পর্যালোচনা করবেন।",
+    nidLocked: "আপনার এনআইডি যাচাই হয়ে গেছে এবং আর পরিবর্তন করা যাবে না।",
     submitVerification: "যাচাইয়ের জন্য জমা দিন",
     continueToOverview: "প্রোফাইল সারাংশে ফিরে যান",
     creatorNidTitle: "আপনার এনআইডি (প্রোফাইল তৈরিকারী)",
@@ -1336,16 +1378,29 @@ const profileMedia = {
     memberNidHint: "সদস্যের এনআইডি থাকলে আপলোড করুন। যাচাইয়ের জন্য বাধ্যতামূলক নয়।",
     readyToSubmitTitle: "জমা দেওয়ার জন্য প্রস্তুত",
     readyToSubmitHint: "আপনার ছবি ও এনআইডি আপলোড হয়েছে। কর্মকর্তার পর্যালোচনার জন্য প্রস্তুত হলে জমা দিন।",
+    openPhotosTabSubmitHint: "পর্যালোচনার জন্য প্রোফাইল জমা দিতে ছবির পাতা খুলুন।",
     extraPhotosReadyTitle: "অতিরিক্ত ছবি জমা দিন",
     extraPhotosReadyHint:
       "আপনার অতিরিক্ত ছবি সেভ হয়েছে। যাচাইকরণ কর্মকর্তা অনুমোদন করলে তবেই কানেক্টেড সদস্যরা দেখতে পাবেন।",
     extraPhotosSavedHint:
       "ছবি সেভ হয়েছে। অতিরিক্ত ছবি পর্যালোচনার জন্য জমা দিন। কর্মকর্তা অনুমোদন করলে তবেই কানেক্টেড সদস্যরা দেখতে পাবেন।",
+    passportPhotoReadyTitle: "পাসপোর্ট ছবি জমা দিন",
+    passportPhotoReadyHint:
+      "আপনার নতুন পাসপোর্ট ছবি সেভ হয়েছে। যাচাইকরণ কর্মকর্তা অনুমোদন করলে তবেই কানেক্টেড সদস্যরা দেখতে পাবেন।",
+    biodataAmendmentReadyTitle: "বায়োডাটা পরিবর্তন জমা দিন",
+    biodataAmendmentReadyHint:
+      "আপনার বায়োডাটার পরিবর্তন সেভ হয়েছে। যাচাইকরণ কর্মকর্তা পর্যালোচনা করবেন।",
+    profileChangesReadyTitle: "প্রোফাইল পরিবর্তন জমা দিন",
+    profileChangesReadyHint:
+      "আপনার প্রোফাইলের পরিবর্তন সেভ হয়েছে। যাচাইকরণ কর্মকর্তা পর্যালোচনা করবেন।",
     resubmitForReview: "আবার যাচাইয়ের জন্য জমা দিন",
     pendingReviewButton: "পর্যালোচনার অপেক্ষায়",
     verifiedButton: "প্রোফাইল যাচাইকৃত",
     submitForReview: "যাচাইয়ের জন্য জমা দিন",
     submitExtraPhotos: "অতিরিক্ত ছবি পর্যালোচনার জন্য জমা দিন",
+    submitPassportPhoto: "পাসপোর্ট ছবি পর্যালোচনার জন্য জমা দিন",
+    submitBiodataAmendment: "বায়োডাটা পর্যালোচনার জন্য জমা দিন",
+    submitProfileChanges: "পরিবর্তন পর্যালোচনার জন্য জমা দিন",
     packageIncompleteHint: "জমা দেওয়ার আগে পাসপোর্ট ছবি ও প্রয়োজনীয় এনআইডির উভয় পাশ আপলোড করুন।",
     foreignPhoneTitle: "যোগাযোগ মোবাইল (প্রবাস / দেশে ফেরা)",
     foreignPhoneHint:
@@ -1400,6 +1455,7 @@ const profileMedia = {
     },
     summaryStatus: {
       not_submitted: "জমা দেওয়া হয়নি",
+      saved: "সেভ হয়েছে — পর্যালোচনার জন্য জমা দিন",
       pending: "কর্মকর্তার পর্যালোচনার অপেক্ষায়",
       approved: "অনুমোদিত",
       rejected: "প্রত্যাখ্যাত",
@@ -1426,6 +1482,8 @@ const profileMedia = {
       photo_approved_primary: "আপনার পাসপোর্ট সাইজ ছবি অনুমোদিত হয়েছে।",
       photo_approved_gallery: "আপনার অন্য বা পারিবারিক ছবি অনুমোদিত হয়েছে।",
       photo_rejected_primary: "আপনার পাসপোর্ট সাইজ ছবি প্রত্যাখ্যাত হয়েছে। পরিষ্কার ছবি আপলোড করুন।",
+      passportReplacementDeclined:
+        "নতুন পাসপোর্ট ছবি প্রত্যাখ্যান করা হয়েছে। আগের ছবি আবার দেখানো হচ্ছে।",
       photo_rejected_gallery: "আপনার অন্য বা পারিবারিক ছবি প্রত্যাখ্যাত হয়েছে। সরিয়ে বা প্রতিস্থাপন করুন।",
       phone_approved: "আপনার বিদেশি মোবাইল নম্বর অনুমোদিত হয়েছে।",
       phone_rejected:

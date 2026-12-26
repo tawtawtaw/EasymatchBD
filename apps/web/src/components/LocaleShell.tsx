@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { usePathname } from "@/i18n/routing";
+import { usePathname } from "next/navigation";
 import { AuthSessionNoticeBanner } from "@/components/AuthSessionNoticeBanner";
 
 function isMobileEmbedPath(pathname: string): boolean {

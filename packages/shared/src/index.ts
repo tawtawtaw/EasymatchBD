@@ -41,4 +41,5 @@ export * from './marketing-banner';
 export * from './app-release';
 export * from './connection-messages';
 export * from './profile-gallery-slots';
+export * from './profile-primary-photo';
 export * from './photo-variants';

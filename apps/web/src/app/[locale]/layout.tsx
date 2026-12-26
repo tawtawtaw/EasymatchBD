@@ -21,6 +21,7 @@ import { ConnectionEndedAlertsBanner } from "@/components/ConnectionEndedAlertsB
 import { GlobalCallSessionProvider } from "@/components/GlobalCallSessionProvider";
 import { CallRuntimeUi } from "@/components/CallRuntimeUi";
 import { ChunkLoadRecovery } from "@/components/ChunkLoadRecovery";
+import { IntlContextRecovery } from "@/components/IntlContextRecovery";
 import { WhatsAppSupport } from "@/components/WhatsAppSupport";
 import { LocaleShell } from "@/components/LocaleShell";
 import { DocumentLocale } from "@/components/DocumentLocale";
@@ -105,38 +106,40 @@ export default async function LocaleLayout({
       <DocumentLocale locale={locale} />
       <ChunkLoadRecovery />
       <NextIntlClientProvider locale={locale} messages={messages}>
-        <AuthSessionProvider>
-          <StaffAlertsProvider>
-            <MemberAlertsProvider>
-              <GlobalCallSessionProvider>
-                <FeatureCommandPaletteProvider>
-                  <CallRuntimeUi />
-                  <LocaleShell
-                    header={
-                      <>
-                        {banner ? (
-                          <MarketingBannerBar
-                            message={marketingBannerMessage(banner, locale)}
-                            label={marketingBannerLabel(banner, locale)}
-                            href={banner.href}
-                            learnMore={tBanner("learnMore")}
-                          />
-                        ) : null}
-                        <SiteHeader />
-                        <ConnectionEndedAlertsBanner />
-                        <VideoCallAlertsBanner variant="global" />
-                      </>
-                    }
-                    footer={<SiteFooter />}
-                    widgets={<WhatsAppSupport />}
-                  >
-                    {children}
-                  </LocaleShell>
-                </FeatureCommandPaletteProvider>
-              </GlobalCallSessionProvider>
-            </MemberAlertsProvider>
-          </StaffAlertsProvider>
-        </AuthSessionProvider>
+        <IntlContextRecovery>
+          <AuthSessionProvider>
+            <StaffAlertsProvider>
+              <MemberAlertsProvider>
+                <GlobalCallSessionProvider>
+                  <FeatureCommandPaletteProvider>
+                    <CallRuntimeUi />
+                    <LocaleShell
+                      header={
+                        <>
+                          {banner ? (
+                            <MarketingBannerBar
+                              message={marketingBannerMessage(banner, locale)}
+                              label={marketingBannerLabel(banner, locale)}
+                              href={banner.href}
+                              learnMore={tBanner("learnMore")}
+                            />
+                          ) : null}
+                          <SiteHeader />
+                          <ConnectionEndedAlertsBanner />
+                          <VideoCallAlertsBanner variant="global" />
+                        </>
+                      }
+                      footer={<SiteFooter />}
+                      widgets={<WhatsAppSupport />}
+                    >
+                      {children}
+                    </LocaleShell>
+                  </FeatureCommandPaletteProvider>
+                </GlobalCallSessionProvider>
+              </MemberAlertsProvider>
+            </StaffAlertsProvider>
+          </AuthSessionProvider>
+        </IntlContextRecovery>
       </NextIntlClientProvider>
     </div>
   );

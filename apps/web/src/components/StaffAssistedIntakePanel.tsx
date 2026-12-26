@@ -2,6 +2,7 @@
 
 import { FormEvent, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { reviewPrimaryPhoto } from "@easymatch/shared";
 import { AdminBiodataEditForm } from "@/components/AdminBiodataEditForm";
 import { FieldLabel } from "@/components/FieldLabel";
 import type { DropdownMap } from "@/lib/api";
@@ -258,8 +259,7 @@ export function StaffAssistedIntakePanel({
   const nidDocuments = submission?.nidDocuments ?? [];
   const photoCount = photos.length;
   const nidCount = nidDocuments.length;
-  const primaryPhoto =
-    photos.find((photo) => photo.type === "primary") ?? photos[0] ?? null;
+  const primaryPhoto = reviewPrimaryPhoto(photos) ?? photos[0] ?? null;
   const nidFront = nidDocuments.find(
     (doc) => doc.side === "front" && doc.subject === "member",
   );

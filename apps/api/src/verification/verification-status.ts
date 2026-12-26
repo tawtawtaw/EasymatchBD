@@ -84,8 +84,14 @@ function hasApprovedIdentityDocs(
 function photosAreVerified(
   photos: Pick<ProfilePhoto, 'type' | 'status'>[],
 ): boolean {
-  const primary = photos.find((photo) => photo.type === ProfilePhotoType.primary);
-  return primary?.status === MediaReviewStatus.approved;
+  const primaries = photos.filter(
+    (photo) => photo.type === ProfilePhotoType.primary,
+  );
+  // A declined replacement must not un-verify the earlier approved passport photo.
+  if (primaries.some((photo) => photo.status === MediaReviewStatus.pending)) {
+    return false;
+  }
+  return primaries.some((photo) => photo.status === MediaReviewStatus.approved);
 }
 
 export function isOnBehalfProfile(

@@ -23,8 +23,11 @@ import type { ProfileHomeScreenProps } from "../../navigation/types";
 import { getProfileEditorBootstrap } from "../../services/profile";
 import {
   dismissVerificationAlerts,
+  getProfileMedia,
   getVerificationFeedback,
 } from "../../services/media";
+import { readProfileAmendmentDirty } from "../../lib/profile-amendment";
+import { useBiodataAmendmentSubmit } from "../../hooks/use-biodata-amendment-submit";
 import {
   memberProfileSummaryFromEditorBootstrap,
   resolveMemberProfileDisplayName,
@@ -64,7 +67,22 @@ export default function ProfileScreen({ navigation }: ProfileHomeScreenProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dismissingAlerts, setDismissingAlerts] = useState(false);
+  const [biodataSubmitReady, setBiodataSubmitReady] = useState(false);
+  const [biodataSubmitNotice, setBiodataSubmitNotice] = useState<string | null>(null);
+  const amendmentSubmit = useBiodataAmendmentSubmit();
   const hasLoadedRef = useRef(false);
+
+  const refreshBiodataSubmitReady = useCallback(async () => {
+    const dirty = await readProfileAmendmentDirty(
+      user?.profile?.id ?? null,
+      user?.id ?? null,
+    );
+    const media = await getProfileMedia({ forceFresh: true }).catch(() => null);
+    const approved = media?.profileBiodataReviewStatus === "approved";
+    setBiodataSubmitReady(
+      Boolean(approved && (dirty || media?.biodataAmendmentPending)),
+    );
+  }, [user?.id, user?.profile?.id]);
 
   const load = useCallback(async (options?: { refresh?: boolean; silent?: boolean }) => {
     if (options?.refresh) setRefreshing(true);
@@ -117,8 +135,9 @@ export default function ProfileScreen({ navigation }: ProfileHomeScreenProps) {
     useCallback(() => {
       void syncVerification(true);
       void load({ refresh: true, silent: hasLoadedRef.current });
+      void refreshBiodataSubmitReady();
       hasLoadedRef.current = true;
-    }, [load, syncVerification]),
+    }, [load, refreshBiodataSubmitReady, syncVerification]),
   );
 
   const displayVerificationFeedback =
@@ -236,6 +255,38 @@ export default function ProfileScreen({ navigation }: ProfileHomeScreenProps) {
                 : undefined
             }
           />
+        </View>
+      ) : null}
+
+      {biodataSubmitNotice ? (
+        <View style={styles.card}>
+          <Text style={styles.amendmentHint}>{biodataSubmitNotice}</Text>
+        </View>
+      ) : null}
+
+      {biodataSubmitReady ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>{copy.submitBiodataChanges}</Text>
+          <Text style={styles.amendmentHint}>{copy.submitBiodataChangesHint}</Text>
+          <Pressable
+            style={styles.editButton}
+            disabled={amendmentSubmit.submitting}
+            onPress={() => {
+              void amendmentSubmit.submit().then((result) => {
+                if (result.ok) {
+                  setBiodataSubmitReady(false);
+                  setBiodataSubmitNotice(result.message);
+                  setError(null);
+                  void load({ silent: true });
+                } else {
+                  setBiodataSubmitNotice(null);
+                  setError(result.message);
+                }
+              });
+            }}
+          >
+            <Text style={styles.editButtonText}>{copy.submitBiodataChanges}</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -368,6 +419,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
     color: colors.zinc900,
+  },
+  amendmentHint: {
+    marginTop: 8,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.zinc600,
   },
   percent: {
     marginTop: 8,

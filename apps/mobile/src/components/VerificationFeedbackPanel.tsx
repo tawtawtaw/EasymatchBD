@@ -2,6 +2,7 @@ import { StyleSheet, Text, View, Pressable } from "react-native";
 import type { tProfileMedia } from "../i18n/messages";
 import {
   isOnBehalfFeedback,
+  packageAwaitingFirstSubmit,
   rejectionMessageForSummaryItem,
   verificationAlertLabelKey,
 } from "../lib/verification-feedback";
@@ -90,8 +91,9 @@ export function VerificationFeedbackPanel({
   const onBehalf = isOnBehalfFeedback(feedback);
   const unreadAlerts = feedback.alerts.filter((alert) => !alert.readAt);
   const itemsNeedingMemberAction = feedback.summary.filter(
-    (item) => item.needsAction || item.status === "not_submitted",
+    (item) => item.needsAction,
   );
+  const awaitingFirstSubmit = packageAwaitingFirstSubmit(feedback.summary);
   const biodataSubmitted = biodataSubmittedFromSummary(feedback.summary);
   const pendingReviewItems =
     biodataSubmitted && !feedback.awaitingResubmit
@@ -140,7 +142,13 @@ export function VerificationFeedbackPanel({
               ]}
             >
               <Text style={styles.alertText}>
-                {alertMessage(copy, verificationAlertLabelKey(alert, onBehalf))}
+                {alert.alertType === "photo_rejected_primary" &&
+                feedback.summary.some(
+                  (item) =>
+                    item.labelKey === "photoPrimary" && item.status === "approved",
+                )
+                  ? copy.alerts.passportReplacementDeclined
+                  : alertMessage(copy, verificationAlertLabelKey(alert, onBehalf))}
               </Text>
               {alert.officerMessage?.trim() ? (
                 <Text style={styles.officerNote}>
@@ -164,6 +172,12 @@ export function VerificationFeedbackPanel({
                 items={itemsNeedingMemberAction}
                 showActionHints
               />
+            </View>
+          ) : null}
+          {awaitingFirstSubmit ? (
+            <View style={[styles.box, styles.boxReady]}>
+              <Text style={styles.boxTitle}>{copy.readyToSubmitTitle}</Text>
+              <Text style={styles.boxHint}>{copy.openPhotosTabSubmitHint}</Text>
             </View>
           ) : null}
           {!feedback.isFullyVerified && pendingReviewItems.length > 0 ? (
@@ -199,6 +213,10 @@ const styles = StyleSheet.create({
   boxPending: {
     backgroundColor: "#fffbeb",
     borderColor: "#fde68a",
+  },
+  boxReady: {
+    backgroundColor: "#fff1f2",
+    borderColor: "#fecdd3",
   },
   boxSuccess: {
     backgroundColor: "#ecfdf5",

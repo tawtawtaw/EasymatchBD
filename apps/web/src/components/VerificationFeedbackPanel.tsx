@@ -156,7 +156,15 @@ export function VerificationFeedbackPanel({
                 key={alert.id}
                 className={`rounded-lg border px-3 py-2 text-sm ${alertBoxClass(alert.alertType)}`}
               >
-                <p>{t(`alerts.${verificationAlertLabelKey(alert, onBehalf)}`)}</p>
+                <p>
+                  {alert.alertType === "photo_rejected_primary" &&
+                  feedback.summary.some(
+                    (item) =>
+                      item.labelKey === "photoPrimary" && item.status === "approved",
+                  )
+                    ? t("passportReplacementDeclined")
+                    : t(`alerts.${verificationAlertLabelKey(alert, onBehalf)}`)}
+                </p>
                 {alert.officerMessage?.trim() ? (
                   <div className="mt-2 rounded-md border border-red-200/70 bg-white/70 px-3 py-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-red-900/80">

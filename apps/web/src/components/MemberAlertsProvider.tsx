@@ -15,7 +15,7 @@ import { shouldRingScheduledVideoCall } from "@easymatch/shared";
 import { AUTH_TOKEN_KEY } from "@/lib/api";
 import { useAuthSession } from "@/hooks/use-auth-session";
 import { useMounted } from "@/hooks/use-mounted";
-import { usePathname } from "@/i18n/routing";
+import { usePathname } from "next/navigation";
 import {
   getMemberAlertsSummary,
   invalidateMemberDiscoveryCaches,

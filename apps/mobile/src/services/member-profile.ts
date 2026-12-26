@@ -1,3 +1,4 @@
+import { displayPrimaryPhoto } from "@easymatch/shared";
 import { getMyProfile } from "./profile";
 import { getProfileMedia } from "./media";
 import type { MemberHomeBootstrap } from "../types/discovery";
@@ -25,7 +26,7 @@ export function memberProfileSummaryFromEditorBootstrap(
   bootstrap: ProfileEditorBootstrap,
 ): MemberProfileSummary {
   const profile = bootstrap.profile;
-  const primaryFromProfile = profile?.photos?.find((photo) => photo.type === "primary");
+  const primaryFromProfile = displayPrimaryPhoto(profile?.photos);
   return {
     fullName: profile?.fullName ?? null,
     profileCode: profile?.profileCode ?? null,
@@ -40,8 +41,8 @@ export async function getMemberProfileSummary(): Promise<MemberProfileSummary> {
     getProfileMedia().catch(() => null),
   ]);
 
-  const primaryFromMedia = media?.photos?.find((photo) => photo.type === "primary");
-  const primaryFromProfile = profile?.photos?.find((photo) => photo.type === "primary");
+  const primaryFromMedia = displayPrimaryPhoto(media?.photos);
+  const primaryFromProfile = displayPrimaryPhoto(profile?.photos);
 
   return {
     fullName: profile?.fullName ?? null,

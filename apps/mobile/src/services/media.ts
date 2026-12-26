@@ -43,13 +43,15 @@ export async function getVerificationFeedback(options?: { forceFresh?: boolean }
 }
 
 export async function dismissVerificationAlerts(alertIds?: string[]) {
-  return apiRequest<{ dismissed: number }>(
+  const result = await apiRequest<{ dismissed: number }>(
     "/profiles/me/verification/alerts/dismiss",
     {
       method: "POST",
       body: JSON.stringify({ alertIds }),
     },
   );
+  invalidateProfileMediaCaches();
+  return result;
 }
 
 export async function uploadProfilePhoto(

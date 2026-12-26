@@ -17,7 +17,9 @@ import {
 import { FormSelectField, FormTextField, FormHeightField } from "../../components/form/FormFields";
 import { FormKeyboardScrollView } from "../../components/form/FormKeyboardScrollView";
 import { ErrorState, LoadingState } from "../../components/ScreenState";
-import { personalFieldLabel, tProfilePartner } from "../../i18n/messages";
+import { BiodataAmendmentSubmitButton } from "../../components/BiodataAmendmentSubmitButton";
+import { personalFieldLabel, tProfileHome, tProfilePartner } from "../../i18n/messages";
+import { useBiodataAmendmentSubmit } from "../../hooks/use-biodata-amendment-submit";
 import { getApiErrorMessage } from "../../lib/api-error";
 import {
   buildUpdatePartnerPayload,
@@ -58,6 +60,8 @@ export default function EditPartnerScreen({ navigation }: EditPartnerScreenProps
   const refreshOnboarding = useOnboardingStore((s) => s.refresh);
   const isOnboardingSetup = onboardingPhase === "profile_setup";
   const copy = tProfilePartner(locale);
+  const homeCopy = tProfileHome(locale);
+  const amendmentSubmit = useBiodataAmendmentSubmit();
   const [form, setForm] = useState<PartnerFormState | null>(null);
   const [personalProfile, setPersonalProfile] = useState<MemberProfile | null>(null);
   const [dropdowns, setDropdowns] = useState<DropdownMap>({});
@@ -158,7 +162,10 @@ export default function EditPartnerScreen({ navigation }: EditPartnerScreenProps
         refreshOnboarding,
         completionMissing: updated.completionMissing,
         completionPercent: updated.completionPercent,
+        biodataReviewStatus: updated.profileBiodataReviewStatus,
+        isVerified: updated.isVerified,
       });
+      amendmentSubmit.markReadyAfterSave(updated);
     } catch (err) {
       setError(getApiErrorMessage(err, copy.saveError));
     } finally {
@@ -177,6 +184,7 @@ export default function EditPartnerScreen({ navigation }: EditPartnerScreenProps
     locale,
     navigation,
     personalProfile,
+    amendmentSubmit.markReadyAfterSave,
     refreshOnboarding,
     refreshSession,
   ]);
@@ -340,6 +348,22 @@ export default function EditPartnerScreen({ navigation }: EditPartnerScreenProps
       <Pressable style={[styles.saveBtn, saving && styles.disabled]} onPress={() => void save()} disabled={saving}>
         <Text style={styles.saveBtnText}>{saving ? copy.saving : copy.save}</Text>
       </Pressable>
+      <BiodataAmendmentSubmitButton
+        visible={amendmentSubmit.ready}
+        label={homeCopy.submitBiodataChanges}
+        disabled={amendmentSubmit.submitting}
+        onPress={() => {
+          void amendmentSubmit.submit().then((result) => {
+            if (result.ok) {
+              setError(null);
+              setMessage(result.message);
+            } else {
+              setMessage(null);
+              setError(result.message);
+            }
+          });
+        }}
+      />
     </FormKeyboardScrollView>
   );
 }

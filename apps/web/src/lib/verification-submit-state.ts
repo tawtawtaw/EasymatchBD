@@ -108,6 +108,28 @@ function uploadedAfterSubmit(
   return new Date(uploadedAt).getTime() > new Date(submittedAt).getTime();
 }
 
+/** Pending photo uploaded after the last submit, so the member still needs to send it. */
+export function pendingPhotoNeedsMemberSubmit(
+  media: Pick<ProfileMedia, "photos" | "verificationSubmittedAt">,
+) {
+  const submittedAt = media.verificationSubmittedAt;
+  return media.photos.some((photo) => {
+    if (photo.status !== "pending") return false;
+    if (!submittedAt) return true;
+    return uploadedAfterSubmit(photo.createdAt, submittedAt);
+  });
+}
+
+/** Already-submitted photos or NID files are waiting on an officer. */
+export function submittedMediaAwaitingOfficer(media: ProfileMedia) {
+  if (!media.verificationSubmittedAt) return false;
+  if (packageAwaitingMemberResubmit(media)) return false;
+  return (
+    media.photos.some((photo) => photo.status === "pending") ||
+    media.nidDocuments.some((doc) => doc.status === "pending")
+  );
+}
+
 /** Photo or NID replaced after the last Submit/Resubmit still needs the member to resubmit. */
 export function packageAwaitingMemberResubmit(media: ProfileMedia) {
   if (media.verificationFeedback?.awaitingResubmit) return true;
@@ -187,16 +209,22 @@ export function computeVerificationSubmitState(
     (biodataRejected ||
       nidNeedsResubmit(media) ||
       packageAwaitingMemberResubmit(media));
+  const approvedPrimary = media.photos.some(
+    (photo) => photo.type === "primary" && photo.status === "approved",
+  );
   const canSubmitVerifiedAmendment =
     Boolean(options?.biodataComplete) &&
     packageComplete &&
-    media.isVerified &&
+    (media.isVerified ||
+      (approvedPrimary && media.profileBiodataReviewStatus === "approved")) &&
     (Boolean(options?.amendmentDirty) ||
-      media.photos.some((photo) => photo.status === "pending")) &&
+      Boolean(media.biodataAmendmentPending) ||
+      pendingPhotoNeedsMemberSubmit(media)) &&
     !biodataPending &&
     !nidRejected;
+  const awaitingOfficerReview = submittedMediaAwaitingOfficer(media);
   const isPendingReview =
-    (biodataPending || awaitingForeignPhoneReview) &&
+    (biodataPending || awaitingForeignPhoneReview || awaitingOfficerReview) &&
     !canResubmit &&
     !canSubmitVerifiedAmendment;
 
@@ -214,6 +242,7 @@ export function computeVerificationSubmitState(
       !media.isVerified &&
       !biodataPending &&
       !awaitingForeignPhoneReview &&
+      !awaitingOfficerReview &&
       !canResubmit &&
       !nidRejected,
   };

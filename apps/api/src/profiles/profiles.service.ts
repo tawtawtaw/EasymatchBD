@@ -107,7 +107,7 @@ const completionSelect = {
   smokingHabit: true,
   familyInfo: { select: { fatherProfession: true, motherProfession: true } },
   partnerPreference: { select: { ageMin: true } },
-  photos: { select: { id: true, type: true } },
+  photos: { select: { id: true, type: true, status: true } },
   nidDocuments: { select: { side: true, subject: true } },
   user: {
     select: {
@@ -173,7 +173,10 @@ export class ProfilesService {
 
   async getMemberHomeSummary(userId: string) {
     const profile = await this.ensureProfileForCompletion(userId);
-    const primaryPhoto = profile.photos.find((photo) => photo.type === 'primary');
+    const primaryPhoto =
+      profile.photos.find(
+        (photo) => photo.type === 'primary' && photo.status === 'approved',
+      ) ?? profile.photos.find((photo) => photo.type === 'primary');
     return {
       fullName: profile.fullName,
       profileCode: profile.profileCode,
@@ -725,6 +728,7 @@ export class ProfilesService {
     });
 
     this.invalidateMemberProfileCaches(userId);
+    this.clearMediaSummaryCache(userId);
     return {
       ...refreshed,
       ...this.calculateCompletion(refreshed),
@@ -840,6 +844,7 @@ export class ProfilesService {
     });
 
     this.invalidateMemberProfileCaches(userId);
+    this.clearMediaSummaryCache(userId);
     return {
       ...updated,
       ...this.calculateCompletion(updated),
@@ -972,6 +977,7 @@ export class ProfilesService {
     });
 
     this.invalidateMemberProfileCaches(userId);
+    this.clearMediaSummaryCache(userId);
     return {
       ...updated,
       ...this.calculateCompletion(updated),
@@ -1089,6 +1095,7 @@ export class ProfilesService {
     });
 
     this.invalidateMemberProfileCaches(userId);
+    this.clearMediaSummaryCache(userId);
     return {
       ...updated,
       ...this.calculateCompletion(updated),

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { isOnBehalfProfile, canAddFamilyGalleryPhoto, canAddOtherGalleryPhoto, MAX_GALLERY_PHOTOS, splitGalleryPhotos } from "@easymatch/shared";
+import { isOnBehalfProfile, canAddFamilyGalleryPhoto, canAddOtherGalleryPhoto, MAX_GALLERY_PHOTOS, splitGalleryPhotos, photosVisibleToMember, reviewPrimaryPhoto, passportPhotoComparePair, rejectedPhotoBlocksVerificationSubmit } from "@easymatch/shared";
 import { VerificationFeedbackPanel } from "@/components/VerificationFeedbackPanel";
 import {
   deleteNidDocument,
@@ -327,6 +327,10 @@ export function ProfileMediaTab({
     const data = await getProfileMedia(token, { forceFresh });
     setMedia(data);
     setContactPhoneDraft(data.contactPhone ?? "");
+    if (data.biodataAmendmentPending) {
+      markProfileAmendmentDirty();
+      setAmendmentDirty(true);
+    }
     onMediaChange?.(data);
     return data;
   }, [onMediaChange]);
@@ -411,10 +415,10 @@ export function ProfileMediaTab({
     if (!media) return;
 
     const submitOptions = {
-      amendmentDirty,
+      amendmentDirty: amendmentDirty || Boolean(media.biodataAmendmentPending),
       biodataComplete,
     };
-    const { canResubmit, canSubmitVerifiedAmendment } =
+    const { canResubmit, canSubmitVerifiedAmendment, isPendingReview } =
       computeVerificationSubmitState(media, submitOptions);
 
     if (canSubmitVerifiedAmendment) {
@@ -435,21 +439,18 @@ export function ProfileMediaTab({
       return;
     }
 
-    const stored = sessionStorage.getItem(VERIFICATION_SUBMITTED_KEY) === "1";
-    if (media.isVerified) {
-      if (stored) {
-        setSubmittedAck(true);
-      } else {
-        setSubmittedAck(false);
-      }
+    // A finished review can restore the earlier passport photo while this tab
+    // still remembers the earlier submit. Keep the greyed button only while
+    // an officer still has something to review.
+    if (
+      media.profileBiodataReviewStatus === "pending" ||
+      isPendingReview
+    ) {
+      setSubmittedAck(true);
       return;
     }
 
-    if (media.profileBiodataReviewStatus === "pending") {
-      setSubmittedAck(true);
-    } else if (!stored) {
-      setSubmittedAck(false);
-    }
+    clearSubmitted();
   }, [media, amendmentDirty, biodataComplete]);
 
   function mediaErrorMessage(key: string): string {
@@ -511,21 +512,19 @@ export function ProfileMediaTab({
     setUploading(type === "gallery" ? `gallery-${gallerySlot ?? "other"}` : type);
     clearUploadNotice();
     try {
-      const previousPrimaryId = media?.photos.find((p) => p.type === "primary")?.id;
+      const previousPrimaryId = reviewPrimaryPhoto(media?.photos)?.id;
       const uploaded = await uploadProfilePhoto(token, file, type, gallerySlot);
       if (previousPrimaryId && type === "primary") {
         invalidateAuthenticatedBlobCache(previousPrimaryId);
       }
       setMedia((current) => {
         if (!current) return current;
-        let photos = current.photos.filter(
-          (photo) =>
-            !(
-              type === "primary" &&
-              photo.type === "primary" &&
-              photo.id !== uploaded.id
-            ),
-        );
+        let photos = current.photos.filter((photo) => {
+          if (type !== "primary" || photo.id === uploaded.id) return true;
+          if (photo.type !== "primary") return true;
+          // Keep the earlier passport photo until the replacement is approved.
+          return photo.status === "approved" || photo.status === "rejected";
+        });
         if (type === "gallery" && gallerySlot === "family") {
           photos = photos.filter(
             (photo) => !(photo.type === "gallery" && photo.sortOrder === 0),
@@ -722,7 +721,10 @@ export function ProfileMediaTab({
       return;
     }
 
-    const submitOptions = { amendmentDirty, biodataComplete };
+    const submitOptions = {
+      amendmentDirty: amendmentDirty || Boolean(media.biodataAmendmentPending),
+      biodataComplete,
+    };
     const { canResubmit, nidRejected, canSubmitVerifiedAmendment } =
       computeVerificationSubmitState(media, submitOptions);
     const awaitingReview =
@@ -739,17 +741,17 @@ export function ProfileMediaTab({
       onMessage(null);
       return;
     }
-    if (
-      media.photos.some(
-        (photo) => photo.type === "primary" && photo.status === "rejected",
-      )
-    ) {
-      onError(t("submitRejectedPassportPhoto"));
-      onMessage(null);
-      return;
-    }
-    if (media.photos.some((photo) => photo.status === "rejected")) {
-      onError(t("submitRejectedPhotos"));
+    if (hasRejectedPhoto) {
+      const rejectedPassport =
+        !approvedPrimary &&
+        media.photos.some(
+          (photo) => photo.type === "primary" && photo.status === "rejected",
+        );
+      onError(
+        rejectedPassport
+          ? t("submitRejectedPassportPhoto")
+          : t("submitRejectedPhotos"),
+      );
       onMessage(null);
       return;
     }
@@ -795,7 +797,8 @@ export function ProfileMediaTab({
     setDismissingAlerts(true);
     try {
       await dismissVerificationAlerts(token);
-      await loadMedia();
+      await loadMedia(true);
+      await onProfileRefresh?.();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Failed to dismiss alerts");
     } finally {
@@ -807,7 +810,9 @@ export function ProfileMediaTab({
     return <p className="text-sm text-zinc-600">{t("loading")}</p>;
   }
 
-  const primaryPhoto = media?.photos.find((p) => p.type === "primary");
+  const visibleMemberPhotos = photosVisibleToMember(media?.photos);
+  const passportCompare = passportPhotoComparePair(visibleMemberPhotos);
+  const primaryPhoto = reviewPrimaryPhoto(visibleMemberPhotos);
   const galleryPhotos = media?.photos.filter((p) => p.type === "gallery") ?? [];
   const { otherPhotos, familyPhoto } = splitGalleryPhotos(galleryPhotos);
   const canAddOther = canAddOtherGalleryPhoto(galleryPhotos.length, otherPhotos);
@@ -912,7 +917,7 @@ export function ProfileMediaTab({
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass(doc.status)}`}
                       >
-                        {reviewStatusLabel(doc.status)}
+                        {reviewStatusLabel(doc.status, doc.submittedAt)}
                       </span>
                       {!nidLocked && (!submitted || doc.status === "rejected") ? (
                         <button
@@ -947,21 +952,24 @@ export function ProfileMediaTab({
     return t(`nidStatus.${status}`);
   }
 
-  function reviewStatusLabel(status: string) {
-    if (
-      status === "pending" &&
-      (media?.profileBiodataReviewStatus !== "pending" ||
-        computeVerificationSubmitState(media, {
-          amendmentDirty,
-          biodataComplete,
-        }).canResubmit)
-    ) {
-      return t("reviewStatus.saved");
+  function reviewStatusLabel(status: string, uploadedAt?: string | null) {
+    if (status === "pending") {
+      const submittedAt = media?.verificationSubmittedAt;
+      const stillNeedsSubmit =
+        !submittedAt ||
+        (uploadedAt
+          ? new Date(uploadedAt).getTime() > new Date(submittedAt).getTime()
+          : media?.profileBiodataReviewStatus !== "pending");
+      if (stillNeedsSubmit) return t("reviewStatus.saved");
     }
     return t(`reviewStatus.${status}` as "pending" | "approved" | "rejected" | "saved");
   }
 
-  const submitOptions = { amendmentDirty, biodataComplete };
+  const submitOptions = {
+    amendmentDirty:
+      amendmentDirty || Boolean(media?.biodataAmendmentPending),
+    biodataComplete,
+  };
   const submitState = media
     ? computeVerificationSubmitState(media, submitOptions)
     : {
@@ -984,15 +992,20 @@ export function ProfileMediaTab({
   } = submitState;
   const isVerified = Boolean(media?.isVerified);
   const awaitingReview =
-    (isPendingReview || (submittedAck && !canResubmit)) &&
-    !canSubmitVerifiedAmendment;
+    !canSubmitVerifiedAmendment &&
+    (isPendingReview ||
+      media?.profileBiodataReviewStatus === "pending" ||
+      (submittedAck && !canResubmit && !isVerified));
   const canSubmitNow =
     readyToSubmit ||
     (canResubmit && !submittedAck) ||
     canSubmitVerifiedAmendment;
-  const hasRejectedPhoto = Boolean(
-    media?.photos.some((photo) => photo.status === "rejected"),
+  const approvedPrimary = Boolean(
+    media?.photos.some(
+      (photo) => photo.type === "primary" && photo.status === "approved",
+    ),
   );
+  const hasRejectedPhoto = rejectedPhotoBlocksVerificationSubmit(media?.photos);
   const packageSubmitted =
     Boolean(media?.verificationSubmittedAt) ||
     media?.profileBiodataReviewStatus === "pending" ||
@@ -1021,7 +1034,10 @@ export function ProfileMediaTab({
 
   const amendmentCopy =
     media && canSubmitVerifiedAmendment
-      ? verifiedAmendmentCopy(media, amendmentDirty)
+      ? verifiedAmendmentCopy(
+          media,
+          amendmentDirty || Boolean(media.biodataAmendmentPending),
+        )
       : null;
   const amendmentTitle =
     amendmentCopy === "biodata"
@@ -1228,7 +1244,63 @@ export function ProfileMediaTab({
           onFileRejected={showUploadError}
           onSelect={(file) => handlePhotoSelected("primary", file)}
         >
-          {primaryPhoto && mounted && authToken && (
+          {passportCompare && mounted && authToken ? (
+            <div className="space-y-3">
+              <p className="text-sm text-zinc-600">{t("passportCompareHint")}</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    {t("currentApprovedPhoto")}
+                  </p>
+                  <AuthenticatedImage
+                    key={passportCompare.current.id}
+                    token={authToken}
+                    path={photoFileUrl(passportCompare.current.id, "display")}
+                    alt={t("currentApprovedPhoto")}
+                    className="h-40 w-full max-w-[7.5rem] rounded-lg border border-zinc-200 object-cover object-[center_22%]"
+                    onLoadFailed={() => void loadMedia(true)}
+                  />
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass(passportCompare.current.status)}`}>
+                    {reviewStatusLabel(
+                      passportCompare.current.status,
+                      passportCompare.current.createdAt,
+                    )}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                    {t("newPassportPhoto")}
+                  </p>
+                  <AuthenticatedImage
+                    key={passportCompare.next.id}
+                    token={authToken}
+                    path={photoFileUrl(passportCompare.next.id, "display")}
+                    alt={t("newPassportPhoto")}
+                    className="h-40 w-full max-w-[7.5rem] rounded-lg border border-zinc-200 object-cover object-[center_22%]"
+                    onLoadFailed={() => void loadMedia(true)}
+                  />
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass(passportCompare.next.status)}`}>
+                    {reviewStatusLabel(
+                      passportCompare.next.status,
+                      passportCompare.next.createdAt,
+                    )}
+                  </span>
+                  {!packageSubmitted || passportCompare.next.status === "rejected" ? (
+                    <div>
+                      <button
+                        type="button"
+                        disabled={uploading === passportCompare.next.id}
+                        onClick={() => handleDeletePhoto(passportCompare.next)}
+                        className="text-sm font-medium text-red-700 hover:underline"
+                      >
+                        {tc("remove")}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : primaryPhoto && mounted && authToken && (
             <div className="flex flex-wrap items-end gap-4">
               <AuthenticatedImage
                 key={primaryPhoto.id}
@@ -1240,8 +1312,28 @@ export function ProfileMediaTab({
               />
               <div className="space-y-2 text-sm">
                 <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass(primaryPhoto.status)}`}>
-                  {reviewStatusLabel(primaryPhoto.status)}
+                  {reviewStatusLabel(primaryPhoto.status, primaryPhoto.createdAt)}
                 </span>
+                {primaryPhoto.status === "approved" &&
+                media?.verificationFeedback?.alerts.some(
+                  (alert) =>
+                    alert.alertType === "photo_rejected_primary" && !alert.readAt,
+                ) ? (
+                  <p className="text-sm text-amber-800">
+                    {t("passportReplacementDeclined")}
+                    {media.verificationFeedback.alerts.find(
+                      (alert) =>
+                        alert.alertType === "photo_rejected_primary" &&
+                        !alert.readAt,
+                    )?.officerMessage?.trim()
+                      ? ` ${media.verificationFeedback.alerts.find(
+                          (alert) =>
+                            alert.alertType === "photo_rejected_primary" &&
+                            !alert.readAt,
+                        )?.officerMessage?.trim()}`
+                      : ""}
+                  </p>
+                ) : null}
                 {!packageSubmitted || primaryPhoto.status === "rejected" ? (
                   <div>
                     <button
@@ -1284,7 +1376,7 @@ export function ProfileMediaTab({
                     className="aspect-square w-full rounded-lg border border-zinc-200 object-cover"
                   />
                   <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass(photo.status)}`}>
-                    {reviewStatusLabel(photo.status)}
+                    {reviewStatusLabel(photo.status, photo.createdAt)}
                   </span>
                   <div className="flex flex-wrap gap-2 text-xs">
                     <button
@@ -1331,7 +1423,7 @@ export function ProfileMediaTab({
                 className="aspect-square w-full max-w-xs rounded-lg border border-zinc-200 object-cover"
               />
               <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${statusBadgeClass(familyPhoto.status)}`}>
-                {reviewStatusLabel(familyPhoto.status)}
+                {reviewStatusLabel(familyPhoto.status, familyPhoto.createdAt)}
               </span>
               <div className="flex flex-wrap gap-2 text-xs">
                 <button
@@ -1505,7 +1597,9 @@ export function ProfileMediaTab({
         {onBehalf && media?.nidStatus === "rejected" ? (
           <p className="mt-3 text-sm text-amber-900">{t("submitRejectedMemberNid")}</p>
         ) : null}
-        {media?.photos.some(
+        {hasRejectedPhoto &&
+        !approvedPrimary &&
+        media?.photos.some(
           (photo) => photo.type === "primary" && photo.status === "rejected",
         ) ? (
           <p className="mt-3 text-sm text-amber-900">{t("submitRejectedPassportPhoto")}</p>

@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { usePathname } from "@/i18n/routing";
+import { usePathname } from "next/navigation";
 import { useMemberAlerts } from "@/components/MemberAlertsProvider";
 import { useScheduledCallRingAlert } from "@/hooks/use-scheduled-call-ring";
 import { useVideoCallRingtone } from "@/hooks/use-video-call-ringtone";

@@ -39,8 +39,10 @@ import { PhotoVariantService } from '../storage/photo-variant.service';
 import { StorageService } from '../storage/storage.service';
 import { VerificationAlertsService } from './verification-alerts.service';
 import {
+  approvedBiodataSnapshotForRejectRestore,
   buildVerificationBiodataSnapshotFromProfile,
   parseStoredVerificationBiodataSnapshot,
+  restoreApprovedBiodataSnapshot,
 } from './verification-biodata-snapshot';
 import { StaffAssistedService } from './staff-assisted.service';
 import { invalidateHomeBootstrapCache } from '../discovery/discovery-home-bootstrap-cache';
@@ -784,6 +786,39 @@ export class VerificationService {
       },
     });
 
+    if (photo.type === ProfilePhotoType.primary) {
+      if (decision === 'approved') {
+        await this.mediaService.retireSupersededPrimaryPhotos(
+          photo.profile.id,
+          photo.id,
+        );
+      } else {
+        const previousPrimaries = await this.prisma.profilePhoto.findMany({
+          where: {
+            profileId: photo.profile.id,
+            type: ProfilePhotoType.primary,
+            id: { not: photo.id },
+          },
+          select: { id: true, status: true, createdAt: true },
+        });
+        const keptPrimary =
+          previousPrimaries.find(
+            (entry) => entry.status === MediaReviewStatus.approved,
+          ) ??
+          [...previousPrimaries].sort(
+            (left, right) =>
+              right.createdAt.getTime() - left.createdAt.getTime(),
+          )[0];
+        if (keptPrimary) {
+          // Put the earlier passport photo back after the replacement is declined.
+          await this.mediaService.retireSupersededPrimaryPhotos(
+            photo.profile.id,
+            keptPrimary.id,
+          );
+        }
+      }
+    }
+
     const alertType = this.photoAlertType(photo.type, decision);
     await this.verificationAlerts.createAlert(photo.profile.userId, alertType, {
       officerMessage:
@@ -839,27 +874,47 @@ export class VerificationService {
     }
 
     const now = new Date();
-    const status =
-      decision === 'approved'
-        ? MediaReviewStatus.approved
-        : MediaReviewStatus.rejected;
-
     const approvedSnapshot =
       decision === 'approved'
         ? buildVerificationBiodataSnapshotFromProfile(profile)
         : undefined;
+    // A declined amendment on a previously approved profile puts the last
+    // approved biodata back, the same way a declined passport photo does.
+    const restoreSnapshot =
+      decision === 'rejected'
+        ? approvedBiodataSnapshotForRejectRestore(
+            profile.profileBiodataApprovedSnapshot,
+          )
+        : null;
+    const status =
+      decision === 'approved' || restoreSnapshot
+        ? MediaReviewStatus.approved
+        : MediaReviewStatus.rejected;
 
-    await this.prisma.profile.update({
-      where: { id: profileId },
-      data: {
-        profileBiodataReviewStatus: status,
-        profileBiodataReviewedAt: now,
-        profileBiodataReviewedById: reviewerId ?? null,
-        ...(approvedSnapshot
-          ? { profileBiodataApprovedSnapshot: approvedSnapshot as Prisma.InputJsonValue }
-          : {}),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      if (restoreSnapshot) {
+        await restoreApprovedBiodataSnapshot(tx, profileId, restoreSnapshot);
+      }
+      await tx.profile.update({
+        where: { id: profileId },
+        data: {
+          profileBiodataReviewStatus: status,
+          profileBiodataReviewedAt: now,
+          profileBiodataReviewedById: reviewerId ?? null,
+          ...(approvedSnapshot
+            ? {
+                profileBiodataApprovedSnapshot:
+                  approvedSnapshot as Prisma.InputJsonValue,
+              }
+            : {}),
+        },
+      });
     });
+
+    if (restoreSnapshot) {
+      this.profiles.invalidateMemberProfileCaches(profile.userId);
+      this.mediaService.clearMediaSummaryCacheForUser(profile.userId);
+    }
 
     await this.verificationAlerts.createAlert(
       profile.userId,

@@ -22,7 +22,9 @@ import { AddressFields, FormCheckbox } from "../../components/form/AddressFields
 import { FormKeyboardScrollView } from "../../components/form/FormKeyboardScrollView";
 import { FormSectionTitle, FormSelectField, FormTextField, FormHeightField, FormDateOfBirthField } from "../../components/form/FormFields";
 import { ErrorState, LoadingState } from "../../components/ScreenState";
-import { personalFieldLabel, tProfileEditor } from "../../i18n/messages";
+import { BiodataAmendmentSubmitButton } from "../../components/BiodataAmendmentSubmitButton";
+import { personalFieldLabel, tProfileEditor, tProfileHome } from "../../i18n/messages";
+import { useBiodataAmendmentSubmit } from "../../hooks/use-biodata-amendment-submit";
 import { getApiErrorMessage } from "../../lib/api-error";
 import {
   buildUpdatePersonalPayload,
@@ -50,6 +52,8 @@ export default function EditPersonalScreen({ navigation }: EditPersonalScreenPro
   const refreshOnboarding = useOnboardingStore((s) => s.refresh);
   const isOnboardingSetup = onboardingPhase === "profile_setup";
   const copy = tProfileEditor(locale);
+  const homeCopy = tProfileHome(locale);
+  const amendmentSubmit = useBiodataAmendmentSubmit();
   const field = (key: string) => personalFieldLabel(locale, key);
 
   const [form, setForm] = useState<PersonalFormState>(emptyPersonalForm());
@@ -152,7 +156,10 @@ export default function EditPersonalScreen({ navigation }: EditPersonalScreenPro
         refreshOnboarding,
         completionMissing: updated.completionMissing,
         completionPercent: updated.completionPercent,
+        biodataReviewStatus: updated.profileBiodataReviewStatus,
+        isVerified: updated.isVerified,
       });
+      amendmentSubmit.markReadyAfterSave(updated);
     } catch (err) {
       setError(getApiErrorMessage(err, copy.saveError));
     } finally {
@@ -185,6 +192,7 @@ export default function EditPersonalScreen({ navigation }: EditPersonalScreenPro
     isOnboardingSetup,
     locale,
     navigation,
+    amendmentSubmit.markReadyAfterSave,
     refreshOnboarding,
     refreshSession,
   ]);
@@ -582,6 +590,22 @@ export default function EditPersonalScreen({ navigation }: EditPersonalScreenPro
       >
         <Text style={styles.saveButtonText}>{saving ? copy.saving : copy.save}</Text>
       </Pressable>
+      <BiodataAmendmentSubmitButton
+        visible={amendmentSubmit.ready}
+        label={homeCopy.submitBiodataChanges}
+        disabled={amendmentSubmit.submitting}
+        onPress={() => {
+          void amendmentSubmit.submit().then((result) => {
+            if (result.ok) {
+              setError(null);
+              setMessage(result.message);
+            } else {
+              setMessage(null);
+              setError(result.message);
+            }
+          });
+        }}
+      />
     </FormKeyboardScrollView>
   );
 }

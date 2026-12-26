@@ -12,6 +12,7 @@ import {
   isStaffRole,
   isValidProfileCode,
   normalizeProfileCode,
+  rejectedPhotoBlocksVerificationSubmit,
   UserRole,
 } from '@easymatch/shared';
 import { StaffAuditService } from '../audit/staff-audit.service';
@@ -539,7 +540,31 @@ export class AdminProfilesService {
             is: {
               OR: [
                 { profileBiodataReviewStatus: MediaReviewStatus.rejected },
-                { photos: { some: { status: MediaReviewStatus.rejected } } },
+                {
+                  AND: [
+                    {
+                      photos: {
+                        some: {
+                          type: ProfilePhotoType.primary,
+                          status: MediaReviewStatus.rejected,
+                        },
+                      },
+                    },
+                    {
+                      photos: {
+                        none: {
+                          type: ProfilePhotoType.primary,
+                          status: {
+                            in: [
+                              MediaReviewStatus.approved,
+                              MediaReviewStatus.pending,
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
                 {
                   nidDocuments: {
                     some: { status: MediaReviewStatus.rejected },
@@ -580,7 +605,31 @@ export class AdminProfilesService {
                     },
                   ],
                 },
-                { photos: { none: { status: MediaReviewStatus.rejected } } },
+                {
+                  OR: [
+                    {
+                      photos: {
+                        none: {
+                          type: ProfilePhotoType.primary,
+                          status: MediaReviewStatus.rejected,
+                        },
+                      },
+                    },
+                    {
+                      photos: {
+                        some: {
+                          type: ProfilePhotoType.primary,
+                          status: {
+                            in: [
+                              MediaReviewStatus.approved,
+                              MediaReviewStatus.pending,
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
                 {
                   nidDocuments: {
                     none: { status: MediaReviewStatus.rejected },
@@ -861,7 +910,7 @@ export class AdminProfilesService {
     if (profile.profileBiodataReviewStatus === MediaReviewStatus.rejected) {
       reasons.push('biodata');
     }
-    if (profile.photos.some((p) => p.status === MediaReviewStatus.rejected)) {
+    if (rejectedPhotoBlocksVerificationSubmit(profile.photos)) {
       reasons.push('photo');
     }
     if (

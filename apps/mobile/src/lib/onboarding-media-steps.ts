@@ -1,4 +1,4 @@
-import { isOnBehalfProfile } from "@easymatch/shared";
+import { isOnBehalfProfile, reviewPrimaryPhoto } from "@easymatch/shared";
 import type { ProfileMedia } from "../types/media";
 
 export type OnboardingMediaStep =
@@ -17,7 +17,7 @@ export function getOnboardingMediaStep(media: ProfileMedia): OnboardingMediaStep
   const nidDocuments = media.nidDocuments ?? [];
   const requiredSubject = getRequiredNidSubject(media);
   const requiredDocs = nidDocuments.filter((doc) => doc.subject === requiredSubject);
-  const primary = photos.find((photo) => photo.type === "primary");
+  const primary = reviewPrimaryPhoto(photos);
   const nidFront = requiredDocs.find((doc) => doc.side === "front");
   const nidBack = requiredDocs.find((doc) => doc.side === "back");
 

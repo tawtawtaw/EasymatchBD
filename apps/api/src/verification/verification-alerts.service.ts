@@ -231,9 +231,20 @@ export class VerificationAlertsService {
       });
     }
 
-    const primary = profile.photos.find(
-      (photo) => photo.type === ProfilePhotoType.primary,
+    const pendingPrimary = profile.photos.find(
+      (photo) =>
+        photo.type === ProfilePhotoType.primary &&
+        photo.status === MediaReviewStatus.pending,
     );
+    const approvedPrimary = profile.photos.find(
+      (photo) =>
+        photo.type === ProfilePhotoType.primary &&
+        photo.status === MediaReviewStatus.approved,
+    );
+    const primary =
+      pendingPrimary ??
+      approvedPrimary ??
+      profile.photos.find((photo) => photo.type === ProfilePhotoType.primary);
     items.push({
       category: 'photo',
       labelKey: 'photoPrimary',

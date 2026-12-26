@@ -6,7 +6,9 @@ import { FormSectionTitle, FormSelectField, FormTextField } from "../../componen
 import { FormKeyboardScrollView } from "../../components/form/FormKeyboardScrollView";
 import { FamilyExtendedSections } from "../../components/FamilyExtendedSections";
 import { ErrorState, LoadingState } from "../../components/ScreenState";
-import { tProfileFamily } from "../../i18n/messages";
+import { BiodataAmendmentSubmitButton } from "../../components/BiodataAmendmentSubmitButton";
+import { tProfileFamily, tProfileHome } from "../../i18n/messages";
+import { useBiodataAmendmentSubmit } from "../../hooks/use-biodata-amendment-submit";
 import { getApiErrorMessage } from "../../lib/api-error";
 import {
   buildUpdateFamilyPayload,
@@ -37,6 +39,8 @@ export default function EditFamilyScreen({ navigation }: EditFamilyScreenProps) 
   const refreshOnboarding = useOnboardingStore((s) => s.refresh);
   const isOnboardingSetup = onboardingPhase === "profile_setup";
   const copy = tProfileFamily(locale);
+  const homeCopy = tProfileHome(locale);
+  const amendmentSubmit = useBiodataAmendmentSubmit();
   const [form, setForm] = useState<FamilyFormState | null>(null);
   const [dropdowns, setDropdowns] = useState<DropdownMap>({});
   const [loading, setLoading] = useState(true);
@@ -92,7 +96,10 @@ export default function EditFamilyScreen({ navigation }: EditFamilyScreenProps) 
         refreshOnboarding,
         completionMissing: updated.completionMissing,
         completionPercent: updated.completionPercent,
+        biodataReviewStatus: updated.profileBiodataReviewStatus,
+        isVerified: updated.isVerified,
       });
+      amendmentSubmit.markReadyAfterSave(updated);
     } catch (err) {
       setError(getApiErrorMessage(err, copy.saveError));
     } finally {
@@ -108,6 +115,7 @@ export default function EditFamilyScreen({ navigation }: EditFamilyScreenProps) 
     isOnboardingSetup,
     locale,
     navigation,
+    amendmentSubmit.markReadyAfterSave,
     refreshOnboarding,
     refreshSession,
   ]);
@@ -163,6 +171,22 @@ export default function EditFamilyScreen({ navigation }: EditFamilyScreenProps) 
       <Pressable style={[styles.saveBtn, saving && styles.disabled]} onPress={() => void save()} disabled={saving}>
         <Text style={styles.saveBtnText}>{saving ? copy.saving : copy.save}</Text>
       </Pressable>
+      <BiodataAmendmentSubmitButton
+        visible={amendmentSubmit.ready}
+        label={homeCopy.submitBiodataChanges}
+        disabled={amendmentSubmit.submitting}
+        onPress={() => {
+          void amendmentSubmit.submit().then((result) => {
+            if (result.ok) {
+              setError(null);
+              setMessage(result.message);
+            } else {
+              setMessage(null);
+              setError(result.message);
+            }
+          });
+        }}
+      />
     </FormKeyboardScrollView>
   );
 }

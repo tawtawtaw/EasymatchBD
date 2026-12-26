@@ -21,7 +21,7 @@ import { Link, useRouter } from "@/i18n/routing";
 import { AUTH_TOKEN_KEY, DropdownMap, getDropdowns, getMe } from "@/lib/api";
 import { useAuthToken } from "@/hooks/use-auth-token";
 import { useMounted } from "@/hooks/use-mounted";
-import { isOtherGalleryPhoto, isSuperAdminRole } from "@easymatch/shared";
+import { isOtherGalleryPhoto, isSuperAdminRole, passportPhotoComparePair } from "@easymatch/shared";
 import {
   rejectionMessageForCategory,
   rejectionMessageForPhoto,
@@ -931,17 +931,24 @@ export default function VerificationPage() {
                   {submission.photos.length === 0 ? (
                     <p className="mt-2 text-sm text-zinc-600">{t("noPhotos")}</p>
                   ) : (
-                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                      {submission.photos.map((photo) => {
+                    (() => {
+                      const passportCompare = passportPhotoComparePair(
+                        submission.photos,
+                      );
+                      const renderPhotoCard = (
+                        photo: (typeof submission.photos)[number],
+                        photoLabelOverride?: string,
+                      ) => {
                         const isGalleryPhoto = photo.type === "gallery";
                         const isOtherPhoto =
                           isGalleryPhoto && isOtherGalleryPhoto(photo);
                         const photoLabel =
-                          photo.type === "primary"
+                          photoLabelOverride ??
+                          (photo.type === "primary"
                             ? t("primaryPhoto")
                             : isOtherPhoto
                               ? t("otherPhoto")
-                              : t("familyPhoto");
+                              : t("familyPhoto"));
                         const busy =
                           acting === photo.id ||
                           acting === `remove-${photo.id}`;
@@ -949,7 +956,7 @@ export default function VerificationPage() {
                         return (
                         <div
                           key={photo.id}
-                          className="rounded-xl border border-zinc-200 p-3"
+                          className="rounded-xl border border-zinc-200 bg-white p-3"
                         >
                           {mounted && authToken && photo.mimeType.startsWith("image/") && (
                             <OfficerPhotoPreview
@@ -1091,8 +1098,47 @@ export default function VerificationPage() {
                           ) : null}
                         </div>
                         );
-                      })}
-                    </div>
+                      };
+                      const otherPhotos = passportCompare
+                        ? submission.photos.filter(
+                            (photo) =>
+                              photo.id !== passportCompare.current.id &&
+                              photo.id !== passportCompare.next.id,
+                          )
+                        : submission.photos;
+                      return (
+                        <>
+                          {passportCompare ? (
+                            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+                              <h3 className="text-sm font-bold text-zinc-900">
+                                {t("passportCompareTitle")}
+                              </h3>
+                              <p className="mt-1 text-sm text-zinc-600">
+                                {t("passportCompareHint")}
+                              </p>
+                              <div className="mt-3 grid grid-cols-2 gap-3">
+                                {renderPhotoCard(
+                                  passportCompare.current,
+                                  t("currentApprovedPhoto"),
+                                )}
+                                {renderPhotoCard(
+                                  passportCompare.next,
+                                  t("newPassportPhoto"),
+                                )}
+                              </div>
+                            </div>
+                          ) : null}
+                          {otherPhotos.length > 0 || !passportCompare ? (
+                            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                              {(passportCompare
+                                ? otherPhotos
+                                : submission.photos
+                              ).map((photo) => renderPhotoCard(photo))}
+                            </div>
+                          ) : null}
+                        </>
+                      );
+                    })()
                   )}
                 </section>
 

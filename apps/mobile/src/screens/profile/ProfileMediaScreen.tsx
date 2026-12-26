@@ -15,6 +15,10 @@ import {
   isOnBehalfProfile,
   MAX_GALLERY_PHOTOS,
   splitGalleryPhotos,
+  photosVisibleToMember,
+  reviewPrimaryPhoto,
+  passportPhotoComparePair,
+  rejectedPhotoBlocksVerificationSubmit,
 } from "@easymatch/shared";
 import { AuthenticatedImage } from "../../components/AuthenticatedImage";
 import { MediaCaptureActions } from "../../components/MediaCaptureActions";
@@ -39,7 +43,12 @@ import {
   getRequiredNidSubject,
   type OnboardingMediaStep,
 } from "../../lib/onboarding-media-steps";
-import { computeVerificationSubmitState, applyMediaCompletionOverrides, isVerificationAwaitingOfficer, requiredNidStatus } from "../../lib/verification-submit-state";
+import { computeVerificationSubmitState, applyMediaCompletionOverrides, isVerificationAwaitingOfficer, requiredNidStatus, verifiedAmendmentCopy } from "../../lib/verification-submit-state";
+import {
+  clearProfileAmendmentDirty,
+  markProfileAmendmentDirty,
+  readProfileAmendmentDirty,
+} from "../../lib/profile-amendment";
 import { isProfileBiodataComplete } from "../../lib/member-onboarding";
 import { formatCompletionMissingMessage } from "../../lib/completion-missing-labels";
 import { redirectIfBiodataStepLocked } from "../../lib/biodata-navigation";
@@ -88,6 +97,9 @@ function patchMediaAfterVerificationSubmit(
   const next: ProfileMedia = {
     ...media,
     profileBiodataReviewStatus,
+    biodataAmendmentPending: false,
+    isVerified:
+      profileBiodataReviewStatus === "pending" ? false : media.isVerified,
   };
 
   if (!next.verificationFeedback || profileBiodataReviewStatus !== "pending") {
@@ -128,7 +140,13 @@ function mergePhotoIntoMedia(media: ProfileMedia, photo: ProfilePhoto): ProfileM
     return {
       ...media,
       photos: [
-        ...media.photos.filter((item) => item.type !== "primary" && item.id !== photo.id),
+        ...media.photos.filter(
+          (item) =>
+            item.id !== photo.id &&
+            (item.type !== "primary" ||
+              item.status === "approved" ||
+              item.status === "rejected"),
+        ),
         photo,
       ],
     };
@@ -151,30 +169,58 @@ function mergeNidIntoMedia(media: ProfileMedia, doc: NidDocument): ProfileMedia 
   };
 }
 
+function photoBlocksSubmit(photos: ProfileMedia["photos"]) {
+  return rejectedPhotoBlocksVerificationSubmit(photos);
+}
+
 function applyIncomingMedia(
   local: ProfileMedia | null,
   incoming: ProfileMedia,
   removedPhotoIds?: Set<string>,
 ): ProfileMedia {
-  if (!local) return incoming;
-
-  const photos = new Map(incoming.photos.map((photo) => [photo.id, photo]));
-  for (const photo of local.photos) {
-    if (removedPhotoIds?.has(photo.id)) continue;
-    if (!photos.has(photo.id)) photos.set(photo.id, photo);
+  if (!local) {
+    if (!removedPhotoIds?.size) return incoming;
+    return {
+      ...incoming,
+      photos: incoming.photos.filter((photo) => !removedPhotoIds.has(photo.id)),
+    };
   }
 
-  const nidKey = (doc: NidDocument) => `${doc.subject}:${doc.side}`;
-  const nids = new Map(incoming.nidDocuments.map((doc) => [nidKey(doc), doc]));
-  for (const doc of local.nidDocuments) {
-    if (!nids.has(nidKey(doc))) nids.set(nidKey(doc), doc);
-  }
-
+  // The server list is authoritative. Keeping photos the server already removed
+  // left a rejected or deleted passport replacement on screen after review.
   return {
     ...incoming,
-    photos: [...photos.values()],
-    nidDocuments: [...nids.values()],
+    photos: incoming.photos.filter((photo) => !removedPhotoIds?.has(photo.id)),
   };
+}
+
+function keepPreviewUrisForMedia(
+  current: Record<string, string>,
+  media: ProfileMedia,
+) {
+  const photoIds = new Set((media.photos ?? []).map((photo) => photo.id));
+  return Object.fromEntries(
+    Object.entries(current).filter(
+      ([key]) => key.startsWith("nid-") || photoIds.has(key),
+    ),
+  );
+}
+
+function syncAmendmentDirtyFromMedia(
+  next: ProfileMedia,
+  profileId: string | null,
+  amendmentUserId: string | null,
+  setAmendmentDirtyStored: (value: boolean) => void,
+) {
+  if (next.profileBiodataReviewStatus === "pending") {
+    setAmendmentDirtyStored(false);
+    void clearProfileAmendmentDirty(profileId, amendmentUserId);
+    return;
+  }
+  if (next.biodataAmendmentPending) {
+    setAmendmentDirtyStored(true);
+    void markProfileAmendmentDirty(profileId, amendmentUserId);
+  }
 }
 
 export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenProps) {
@@ -191,6 +237,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [submittedAck, setSubmittedAck] = useState(false);
+  const [amendmentDirtyStored, setAmendmentDirtyStored] = useState(false);
   const [contactPhoneDraft, setContactPhoneDraft] = useState("");
   const [savingPhone, setSavingPhone] = useState(false);
   const [savingIdentityKind, setSavingIdentityKind] = useState(false);
@@ -223,6 +270,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   } | null>(null);
 
   const profileId = user?.profile?.id ?? null;
+  const amendmentUserId = user?.id ?? null;
 
   const completionMissing =
     onboardingBootstrap?.completionMissing ?? user?.completionMissing ?? [];
@@ -252,6 +300,8 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       if (generation !== loadGeneration.current) return;
       setMedia((current) => applyIncomingMedia(current, next, removedPhotoIds.current));
       setContactPhoneDraft(next.contactPhone ?? "");
+      setPreviewUris((current) => keepPreviewUrisForMedia(current, next));
+      syncAmendmentDirtyFromMedia(next, profileId, amendmentUserId, setAmendmentDirtyStored);
     } catch (err) {
       if (generation !== loadGeneration.current) return;
       setError(getApiErrorMessage(err, copy.loadError));
@@ -260,7 +310,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         setLoading(false);
       }
     }
-  }, [copy.loadError]);
+  }, [amendmentUserId, copy.loadError, profileId]);
 
   const reloadAfterMutation = useCallback(async () => {
     clearMemberVerificationMediaCache();
@@ -270,12 +320,14 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       if (generation !== loadGeneration.current) return;
       setMedia((current) => applyIncomingMedia(current, next, removedPhotoIds.current));
       setContactPhoneDraft(next.contactPhone ?? "");
+      setPreviewUris((current) => keepPreviewUrisForMedia(current, next));
+      syncAmendmentDirtyFromMedia(next, profileId, amendmentUserId, setAmendmentDirtyStored);
     } catch (err) {
       if (generation !== loadGeneration.current) return;
       setError(getApiErrorMessage(err, copy.loadError));
     }
     void syncMemberProfileStateAfterMutation(locale);
-  }, [copy.loadError, locale]);
+  }, [amendmentUserId, copy.loadError, locale, profileId]);
 
   const handleDismissAlerts = useCallback(async () => {
     setDismissingAlerts(true);
@@ -297,16 +349,23 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         return;
       }
       void readVerificationSubmittedAck(profileId).then(setSubmittedAck);
+      void readProfileAmendmentDirty(profileId, amendmentUserId).then((stored) => {
+        if (stored) setAmendmentDirtyStored(true);
+      });
       void load({ silent: true });
       void syncMemberProfileStateAfterMutation(locale);
-    }, [isOnboardingSetup, load, locale, navigation, profileId]),
+    }, [amendmentUserId, isOnboardingSetup, load, locale, navigation, profileId]),
   );
 
   useEffect(() => {
     if (!media) return;
 
     const { canResubmit, canSubmitVerifiedAmendment } =
-      computeVerificationSubmitState(media, { biodataComplete });
+      computeVerificationSubmitState(media, {
+        biodataComplete,
+        amendmentDirty:
+          amendmentDirtyStored || Boolean(media.biodataAmendmentPending),
+      });
 
     if (canSubmitVerifiedAmendment) {
       setSubmittedAck(false);
@@ -338,7 +397,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         setSubmittedAck(false);
       }
     });
-  }, [biodataComplete, media, profileId]);
+  }, [amendmentDirtyStored, biodataComplete, media, profileId]);
 
   async function uploadPhotoFile(
     file: PickedMediaFile,
@@ -474,11 +533,23 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
     });
   }
 
+  function nidSubjectLocked(subject: NidDocumentSubject) {
+    if (!media) return false;
+    return subject === "creator"
+      ? Boolean(media.creatorNidVerifiedAt)
+      : Boolean(media.nidVerifiedAt);
+  }
+
   async function uploadNidFile(
     file: PickedMediaFile,
     side: NidDocumentSide,
     subject: NidDocumentSubject,
   ) {
+    if (nidSubjectLocked(subject)) {
+      setError(copy.nidLocked);
+      setMessage(null);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -514,6 +585,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   }
 
   async function handleNidFromCamera(side: NidDocumentSide, subject: NidDocumentSubject) {
+    if (nidSubjectLocked(subject)) {
+      setError(copy.nidLocked);
+      return;
+    }
     const outcome = await captureImageFromCamera(`nid-${subject}-${side}-${Date.now()}.jpg`, {
       facing: "back",
     });
@@ -523,6 +598,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   }
 
   async function handleNidFromGallery(side: NidDocumentSide, subject: NidDocumentSubject) {
+    if (nidSubjectLocked(subject)) {
+      setError(copy.nidLocked);
+      return;
+    }
     const outcome = await pickImageFromLibrary(`nid-${subject}-${side}-${Date.now()}.jpg`);
     if (outcome.status === "permission_denied") {
       setError(copy.photoPermissionDenied);
@@ -550,6 +629,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   }
 
   async function handleNidFromFile(side: NidDocumentSide, subject: NidDocumentSubject) {
+    if (nidSubjectLocked(subject)) {
+      setError(copy.nidLocked);
+      return;
+    }
     const file = await pickDocumentFile();
     if (!file) return;
     if (isImageMime(file.type)) {
@@ -659,7 +742,13 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       setMessage(null);
       return;
     }
-    if (computeVerificationSubmitState(media, { biodataComplete }).nidRejected) {
+    if (
+      computeVerificationSubmitState(media, {
+        biodataComplete,
+        amendmentDirty:
+          amendmentDirtyStored || Boolean(media.biodataAmendmentPending),
+      }).nidRejected
+    ) {
       setError(
         isOnBehalfProfile(media)
           ? copy.submitRejectedCreatorNid
@@ -673,8 +762,28 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       setMessage(null);
       return;
     }
+    if (photoBlocksSubmit(media.photos)) {
+      const rejectedPassport =
+        media.photos.some(
+          (photo) => photo.type === "primary" && photo.status === "rejected",
+        ) &&
+        !media.photos.some(
+          (photo) => photo.type === "primary" && photo.status === "approved",
+        );
+      setError(
+        rejectedPassport
+          ? copy.submitRejectedPassportPhoto
+          : copy.submitRejectedPhotos,
+      );
+      setMessage(null);
+      return;
+    }
 
-    const submitStateNow = computeVerificationSubmitState(media, { biodataComplete });
+    const submitStateNow = computeVerificationSubmitState(media, {
+      biodataComplete,
+      amendmentDirty:
+        amendmentDirtyStored || Boolean(media.biodataAmendmentPending),
+    });
     const awaitingReviewNow =
       (submitStateNow.isPendingReview ||
         (submittedAck && !submitStateNow.canResubmit)) &&
@@ -691,6 +800,9 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
     try {
       const result = await submitForVerification();
       if (result.submitted) {
+        loadGeneration.current += 1;
+        setAmendmentDirtyStored(false);
+        await clearProfileAmendmentDirty(profileId, amendmentUserId);
         setSubmittedAck(true);
         await markVerificationSubmittedAck(profileId);
         setMessage(result.message ?? copy.submitted);
@@ -734,11 +846,20 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   if (!media) return null;
 
   const photos = media.photos ?? [];
+  const visiblePhotos = photosVisibleToMember(photos);
   const nidDocuments = media.nidDocuments ?? [];
   const onBehalf = isOnBehalfProfile(media);
   const requiredSubject = getRequiredNidSubject(media);
-  const primary = photos.find((p) => p.type === "primary");
+  const passportCompare = passportPhotoComparePair(visiblePhotos);
+  const primary = reviewPrimaryPhoto(visiblePhotos);
   const gallery = photos.filter((p) => p.type === "gallery");
+  const passportDeclineNotice =
+    primary?.status === "approved"
+      ? media.verificationFeedback?.alerts.find(
+          (alert) =>
+            alert.alertType === "photo_rejected_primary" && !alert.readAt,
+        )
+      : undefined;
   const creatorNidFront = nidDocuments.find(
     (d) => d.side === "front" && d.subject === "creator",
   );
@@ -767,8 +888,36 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
     Math.min(otherPhotoLimit - otherPhotos.length, MAX_GALLERY_PHOTOS - gallery.length),
   );
   const onboardingStep = isOnboardingSetup ? getOnboardingMediaStep(media) : null;
-  const submitState = computeVerificationSubmitState(media, { biodataComplete });
+  const amendmentDirty =
+    amendmentDirtyStored || Boolean(media.biodataAmendmentPending);
+  const submitState = computeVerificationSubmitState(media, {
+    biodataComplete,
+    amendmentDirty,
+  });
+  const amendmentCopy = submitState.canSubmitVerifiedAmendment
+    ? verifiedAmendmentCopy(media, amendmentDirty)
+    : null;
+  const amendmentTitle =
+    amendmentCopy === "biodata"
+      ? copy.biodataAmendmentReadyTitle
+      : amendmentCopy === "passportPhoto"
+        ? copy.passportPhotoReadyTitle
+        : amendmentCopy === "profileChanges"
+          ? copy.profileChangesReadyTitle
+          : copy.extraPhotosReadyTitle;
+  const amendmentHint =
+    amendmentCopy === "biodata"
+      ? copy.biodataAmendmentReadyHint
+      : amendmentCopy === "passportPhoto"
+        ? copy.passportPhotoReadyHint
+        : amendmentCopy === "profileChanges"
+          ? copy.profileChangesReadyHint
+          : copy.extraPhotosReadyHint;
   const isPassport = media.identityDocumentKind === "passport";
+  const requiredNidLocked = onBehalf
+    ? Boolean(media.creatorNidVerifiedAt)
+    : Boolean(media.nidVerifiedAt);
+  const memberNidLocked = Boolean(media.nidVerifiedAt);
   const canChoosePassport =
     Boolean(media.allowsPassportIdentity) &&
     !media.nidVerifiedAt &&
@@ -794,14 +943,19 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
     (submitState.readyToSubmit ||
       (submitState.canResubmit && !submittedAck) ||
       submitState.canSubmitVerifiedAmendment);
+  const hasRejectedPhoto = photoBlocksSubmit(media.photos);
   const submitDisabled =
     busy ||
     (media.isVerified && !submitState.canSubmitVerifiedAmendment) ||
     !submitState.packageComplete ||
+    hasRejectedPhoto ||
     !canSubmitNow;
 
   let submitLabel: string = copy.submitForReview;
   if (busy) submitLabel = copy.submitVerification;
+  else if (amendmentCopy === "biodata") submitLabel = copy.submitBiodataAmendment;
+  else if (amendmentCopy === "passportPhoto") submitLabel = copy.submitPassportPhoto;
+  else if (amendmentCopy === "profileChanges") submitLabel = copy.submitProfileChanges;
   else if (submitState.canSubmitVerifiedAmendment) submitLabel = copy.submitExtraPhotos;
   else if (media.isVerified) submitLabel = copy.verifiedButton;
   else if (awaitingReview) submitLabel = copy.pendingReviewButton;
@@ -857,8 +1011,10 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       {submitState.canSubmitVerifiedAmendment && !awaitingOfficer ? (
-        <ExtraPhotosSubmitCard
-          copy={copy}
+        <AmendmentSubmitCard
+          title={amendmentTitle}
+          hint={amendmentHint}
+          label={submitLabel}
           busy={busy}
           disabled={submitDisabled}
           onSubmit={() => void handleSubmitVerification()}
@@ -902,7 +1058,50 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         {onboardingStep === "primary" ? (
           <Text style={styles.stepHint}>{copy.onboardingStepPrimaryHint}</Text>
         ) : null}
-        {primary ? (
+        {passportCompare ? (
+          <>
+            <Text style={styles.hint}>{copy.passportCompareHint}</Text>
+            <View style={styles.compareRow}>
+              <View style={styles.compareCol}>
+                <Text style={styles.compareLabel}>{copy.currentApprovedPhoto}</Text>
+                <AuthenticatedImage
+                  path={profilePhotoUrl(passportCompare.current.id)}
+                  previewUri={previewUris[passportCompare.current.id]}
+                  style={styles.comparePhoto}
+                  loadingLabel={copy.loadingPhoto}
+                />
+                <StatusBadge
+                  status={passportCompare.current.status}
+                  label={reviewItemLabel(
+                    passportCompare.current.status,
+                    submittedForReview,
+                    copy,
+                  )}
+                />
+              </View>
+              <View style={styles.compareCol}>
+                <Text style={styles.compareLabel}>{copy.newPassportPhoto}</Text>
+                <AuthenticatedImage
+                  path={profilePhotoUrl(passportCompare.next.id)}
+                  previewUri={
+                    previewUris[passportCompare.next.id] ??
+                    optimisticPreviews.primary
+                  }
+                  style={styles.comparePhoto}
+                  loadingLabel={copy.loadingPhoto}
+                />
+                <StatusBadge
+                  status={passportCompare.next.status}
+                  label={reviewItemLabel(
+                    passportCompare.next.status,
+                    submittedForReview,
+                    copy,
+                  )}
+                />
+              </View>
+            </View>
+          </>
+        ) : primary ? (
           <>
             <AuthenticatedImage
               path={profilePhotoUrl(primary.id)}
@@ -914,6 +1113,14 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
               status={primary.status}
               label={reviewItemLabel(primary.status, submittedForReview, copy)}
             />
+            {passportDeclineNotice ? (
+              <Text style={styles.hint}>
+                {copy.alerts.passportReplacementDeclined}
+                {passportDeclineNotice.officerMessage?.trim()
+                  ? ` ${passportDeclineNotice.officerMessage.trim()}`
+                  : ""}
+              </Text>
+            ) : null}
           </>
         ) : optimisticPreviews.primary ? (
           <Image
@@ -1039,15 +1246,6 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         ) : null}
       </View>
 
-      {submitState.canSubmitVerifiedAmendment && !awaitingOfficer ? (
-        <ExtraPhotosSubmitCard
-          copy={copy}
-          busy={busy}
-          disabled={submitDisabled}
-          onSubmit={() => void handleSubmitVerification()}
-        />
-      ) : null}
-
       {canChoosePassport ? (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>{copy.identityKindTitle}</Text>
@@ -1107,6 +1305,9 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
             {isPassport ? copy.creatorPassportHint : copy.creatorNidHint}
           </Text>
         ) : null}
+        {requiredNidLocked ? (
+          <Text style={styles.lockedHint}>{copy.nidLocked}</Text>
+        ) : null}
         <NidRow
           label={`${(onBehalf ? creatorNidFront : requiredNidFront) ? "✓ " : ""}${isPassport ? copy.passportCopy : copy.nidFront}`}
           status={onBehalf ? creatorNidFront?.status : requiredNidFront?.status}
@@ -1140,6 +1341,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
           onChooseGallery={() => void handleNidFromGallery("front", requiredSubject)}
           onChooseFile={() => void handleNidFromFile("front", requiredSubject)}
           busy={busy}
+          locked={requiredNidLocked}
           emphasizeCamera={onboardingStep === "nidFront"}
         />
         {!isPassport ? (
@@ -1168,6 +1370,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
           onChooseGallery={() => void handleNidFromGallery("back", requiredSubject)}
           onChooseFile={() => void handleNidFromFile("back", requiredSubject)}
           busy={busy}
+          locked={requiredNidLocked}
           emphasizeCamera={onboardingStep === "nidBack"}
         />
         ) : null}
@@ -1180,6 +1383,9 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>{copy.memberNidTitle}</Text>
           <Text style={styles.hint}>{copy.memberNidHint}</Text>
+          {memberNidLocked ? (
+            <Text style={styles.lockedHint}>{copy.nidLocked}</Text>
+          ) : null}
           <NidRow
             label={`${memberNidFront ? "✓ " : ""}${copy.nidFront}`}
             status={memberNidFront?.status}
@@ -1196,6 +1402,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
             onChooseGallery={() => void handleNidFromGallery("front", "member")}
             onChooseFile={() => void handleNidFromFile("front", "member")}
             busy={busy}
+            locked={memberNidLocked}
           />
           {!isPassport ? (
           <NidRow
@@ -1214,6 +1421,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
             onChooseGallery={() => void handleNidFromGallery("back", "member")}
             onChooseFile={() => void handleNidFromFile("back", "member")}
             busy={busy}
+            locked={memberNidLocked}
           />
           ) : null}
         </View>
@@ -1280,12 +1488,6 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
             <Text style={styles.stepHint}>{copy.verificationPendingHint}</Text>
           </>
         ) : null}
-        {submitState.canSubmitVerifiedAmendment && !awaitingOfficer ? (
-          <>
-            <Text style={styles.sectionTitle}>{copy.extraPhotosReadyTitle}</Text>
-            <Text style={styles.stepHint}>{copy.extraPhotosReadyHint}</Text>
-          </>
-        ) : null}
         {submitState.readyToSubmit && !awaitingOfficer && !submitState.canSubmitVerifiedAmendment ? (
           <>
             <Text style={styles.sectionTitle}>{copy.readyToSubmitTitle}</Text>
@@ -1322,6 +1524,23 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
         {submitState.packageComplete && !biodataComplete && !awaitingOfficer ? (
           <Text style={styles.hint}>{biodataIncompleteDetail}</Text>
         ) : null}
+        {hasRejectedPhoto && !awaitingOfficer ? (
+          <Text style={styles.hint}>
+            {media.photos.some(
+              (photo) =>
+                photo.type === "primary" &&
+                photo.status === "rejected" &&
+                !media.photos.some(
+                  (item) =>
+                    item.type === "primary" &&
+                    (item.status === "approved" || item.status === "pending"),
+                ),
+            )
+              ? copy.submitRejectedPassportPhoto
+              : copy.submitRejectedPhotos}
+          </Text>
+        ) : null}
+        {submitState.canSubmitVerifiedAmendment && !awaitingOfficer ? null : (
         <Pressable
           style={[
             styles.submitButton,
@@ -1339,6 +1558,7 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
             {submitLabel}
           </Text>
         </Pressable>
+        )}
       </View>
 
       {isOnboardingSetup ? (
@@ -1355,27 +1575,31 @@ export default function ProfileMediaScreen({ navigation }: ProfileMediaScreenPro
   );
 }
 
-function ExtraPhotosSubmitCard({
-  copy,
+function AmendmentSubmitCard({
+  title,
+  hint,
+  label,
   busy,
   disabled,
   onSubmit,
 }: {
-  copy: ReturnType<typeof tProfileMedia>;
+  title: string;
+  hint: string;
+  label: string;
   busy: boolean;
   disabled: boolean;
   onSubmit: () => void;
 }) {
   return (
     <View style={[styles.card, styles.cardHighlight]}>
-      <Text style={styles.sectionTitle}>{copy.extraPhotosReadyTitle}</Text>
-      <Text style={styles.stepHint}>{copy.extraPhotosReadyHint}</Text>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      <Text style={styles.stepHint}>{hint}</Text>
       <Pressable
         style={[styles.submitButton, (busy || disabled) && styles.disabled]}
         onPress={onSubmit}
         disabled={disabled}
       >
-        <Text style={styles.submitText}>{copy.submitExtraPhotos}</Text>
+        <Text style={styles.submitText}>{label}</Text>
       </Pressable>
     </View>
   );
@@ -1481,6 +1705,7 @@ function NidRow({
   onChooseGallery,
   onChooseFile,
   busy,
+  locked,
   emphasizeCamera,
 }: {
   label: string;
@@ -1499,6 +1724,7 @@ function NidRow({
   onChooseGallery: () => void;
   onChooseFile: () => void;
   busy: boolean;
+  locked?: boolean;
   emphasizeCamera?: boolean;
 }) {
   const hasDoc = Boolean(status);
@@ -1529,18 +1755,20 @@ function NidRow({
           <Text style={styles.nidPdfText}>{pdfLabel}</Text>
         </View>
       ) : null}
-      <View style={styles.nidActions}>
-        <MediaCaptureActions
-          takePhotoLabel={takePhotoLabel}
-          chooseGalleryLabel={chooseGalleryLabel}
-          chooseFileLabel={chooseFileLabel}
-          onTakePhoto={onTakePhoto}
-          onChooseGallery={onChooseGallery}
-          onChooseFile={onChooseFile}
-          disabled={busy}
-          emphasizeCamera={emphasizeCamera}
-        />
-      </View>
+      {locked ? null : (
+        <View style={styles.nidActions}>
+          <MediaCaptureActions
+            takePhotoLabel={takePhotoLabel}
+            chooseGalleryLabel={chooseGalleryLabel}
+            chooseFileLabel={chooseFileLabel}
+            onTakePhoto={onTakePhoto}
+            onChooseGallery={onChooseGallery}
+            onChooseFile={onChooseFile}
+            disabled={busy}
+            emphasizeCamera={emphasizeCamera}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -1644,6 +1872,16 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, color: colors.zinc600, marginBottom: 4, textTransform: "capitalize" },
   muted: { fontSize: 13, color: colors.zinc500, textTransform: "capitalize" },
   hint: { marginTop: 10, fontSize: 12, lineHeight: 18, color: colors.zinc500 },
+  lockedHint: {
+    marginBottom: 10,
+    borderRadius: 10,
+    backgroundColor: colors.emerald50,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.emerald600,
+  },
   stepHint: {
     fontSize: 13,
     lineHeight: 20,
@@ -1699,6 +1937,20 @@ const styles = StyleSheet.create({
   primaryPhoto: {
     width: "100%",
     height: 220,
+    borderRadius: 12,
+    marginBottom: 8,
+  },
+  compareRow: { flexDirection: "row", gap: 10, marginTop: 8 },
+  compareCol: { flex: 1 },
+  compareLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.zinc700,
+    marginBottom: 6,
+  },
+  comparePhoto: {
+    width: "100%",
+    height: 180,
     borderRadius: 12,
     marginBottom: 8,
   },

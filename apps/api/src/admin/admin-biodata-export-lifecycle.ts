@@ -7,6 +7,7 @@ import {
   ProfilePhotoType,
 } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
+import { rejectedPhotoBlocksVerificationSubmit } from '@easymatch/shared';
 import {
   hasSubmittedVerificationPackage,
   isNidIncompleteForReview,
@@ -90,7 +91,28 @@ function rejectionWhere(): Prisma.ProfileWhereInput {
   return {
     OR: [
       { profileBiodataReviewStatus: MediaReviewStatus.rejected },
-      { photos: { some: { status: MediaReviewStatus.rejected } } },
+      {
+        AND: [
+          {
+            photos: {
+              some: {
+                type: ProfilePhotoType.primary,
+                status: MediaReviewStatus.rejected,
+              },
+            },
+          },
+          {
+            photos: {
+              none: {
+                type: ProfilePhotoType.primary,
+                status: {
+                  in: [MediaReviewStatus.approved, MediaReviewStatus.pending],
+                },
+              },
+            },
+          },
+        ],
+      },
       { nidDocuments: { some: { status: MediaReviewStatus.rejected } } },
       { user: { is: { phoneReviewStatus: MediaReviewStatus.rejected } } },
     ],
@@ -110,7 +132,28 @@ function withoutRejectionWhere(): Prisma.ProfileWhereInput {
           },
         ],
       },
-      { photos: { none: { status: MediaReviewStatus.rejected } } },
+      {
+        OR: [
+          {
+            photos: {
+              none: {
+                type: ProfilePhotoType.primary,
+                status: MediaReviewStatus.rejected,
+              },
+            },
+          },
+          {
+            photos: {
+              some: {
+                type: ProfilePhotoType.primary,
+                status: {
+                  in: [MediaReviewStatus.approved, MediaReviewStatus.pending],
+                },
+              },
+            },
+          },
+        ],
+      },
       { nidDocuments: { none: { status: MediaReviewStatus.rejected } } },
       {
         user: {
@@ -265,7 +308,7 @@ function hasRejectedWork(profile: ExportLifecycleProfile): boolean {
   if (profile.profileBiodataReviewStatus === MediaReviewStatus.rejected) {
     return true;
   }
-  if (profile.photos.some((p) => p.status === MediaReviewStatus.rejected)) {
+  if (rejectedPhotoBlocksVerificationSubmit(profile.photos)) {
     return true;
   }
   if (

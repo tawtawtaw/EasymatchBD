@@ -732,7 +732,7 @@ export default function ProfilePage() {
       const [dd, p, feedback] = await Promise.all([
         getDropdowns(lang),
         getMyProfile(token),
-        getVerificationFeedback(token),
+        getVerificationFeedback(token, { forceFresh: true }),
       ]);
       applyLoadedProfile(dd, p as Profile, feedback);
     },
@@ -744,7 +744,7 @@ export default function ProfilePage() {
     if (!token) return;
     const [p, feedback] = await Promise.all([
       getMyProfile(token),
-      getVerificationFeedback(token),
+      getVerificationFeedback(token, { forceFresh: true }),
     ]);
     setProfile(p as Profile);
     setVerificationFeedback(feedback);
@@ -763,7 +763,7 @@ export default function ProfilePage() {
     setDismissingAlerts(true);
     try {
       await dismissVerificationAlerts(token);
-      const feedback = await getVerificationFeedback(token);
+      const feedback = await getVerificationFeedback(token, { forceFresh: true });
       setVerificationFeedback(feedback);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to dismiss alerts");

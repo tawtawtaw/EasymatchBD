@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { isOtherGalleryPhoto, isStaffAssistedProfile } from "@easymatch/shared";
+import { isOtherGalleryPhoto, isStaffAssistedProfile, passportPhotoComparePair } from "@easymatch/shared";
 import { AuthenticatedBlobImage } from "@/components/AuthenticatedBlobImage";
 import { OfficerPhotoPreview } from "@/components/OfficerPhotoPreview";
 import { AdminBiodataEditForm } from "@/components/AdminBiodataEditForm";
@@ -1415,17 +1415,24 @@ export function AdminProfilesPanel({
                 <h3 className="text-sm font-bold uppercase tracking-wide text-zinc-600">
                   {tv("photosSection")}
                 </h3>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  {memberDetail.photos.map((photo) => {
+                {(() => {
+                  const passportCompare = passportPhotoComparePair(
+                    memberDetail.photos,
+                  );
+                  const renderPhotoCard = (
+                    photo: (typeof memberDetail.photos)[number],
+                    photoLabelOverride?: string,
+                  ) => {
                     const isGalleryPhoto = photo.type === "gallery";
                     const isOtherPhoto =
                       isGalleryPhoto && isOtherGalleryPhoto(photo);
                     const photoLabel =
-                      photo.type === "primary"
+                      photoLabelOverride ??
+                      (photo.type === "primary"
                         ? tv("primaryPhoto")
                         : isOtherPhoto
                           ? tv("otherPhoto")
-                          : tv("familyPhoto");
+                          : tv("familyPhoto"));
                     const busy =
                       actingPhotoId === photo.id ||
                       removingPhotoId === photo.id;
@@ -1433,7 +1440,7 @@ export function AdminProfilesPanel({
                     return (
                       <div
                         key={photo.id}
-                        className="rounded-xl border border-zinc-200 p-3"
+                        className="rounded-xl border border-zinc-200 bg-white p-3"
                       >
                         {photo.mimeType.startsWith("image/") && (
                           <OfficerPhotoPreview
@@ -1568,8 +1575,47 @@ export function AdminProfilesPanel({
                         ) : null}
                       </div>
                     );
-                  })}
-                </div>
+                  };
+                  const otherPhotos = passportCompare
+                    ? memberDetail.photos.filter(
+                        (photo) =>
+                          photo.id !== passportCompare.current.id &&
+                          photo.id !== passportCompare.next.id,
+                      )
+                    : memberDetail.photos;
+                  return (
+                    <>
+                      {passportCompare ? (
+                        <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+                          <h4 className="text-sm font-bold text-zinc-900">
+                            {tv("passportCompareTitle")}
+                          </h4>
+                          <p className="mt-1 text-sm text-zinc-600">
+                            {tv("passportCompareHint")}
+                          </p>
+                          <div className="mt-3 grid grid-cols-2 gap-3">
+                            {renderPhotoCard(
+                              passportCompare.current,
+                              tv("currentApprovedPhoto"),
+                            )}
+                            {renderPhotoCard(
+                              passportCompare.next,
+                              tv("newPassportPhoto"),
+                            )}
+                          </div>
+                        </div>
+                      ) : null}
+                      {otherPhotos.length > 0 || !passportCompare ? (
+                        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                          {(passportCompare
+                            ? otherPhotos
+                            : memberDetail.photos
+                          ).map((photo) => renderPhotoCard(photo))}
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
               </section>
             ) : null}
 

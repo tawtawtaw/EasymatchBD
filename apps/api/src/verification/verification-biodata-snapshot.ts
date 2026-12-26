@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { HeightUnit, type Prisma } from '@prisma/client';
 import type { VerificationBiodataSnapshot } from '@easymatch/shared';
 
 type ProfileWithBiodataRelations = {
@@ -238,4 +238,189 @@ export function parseStoredVerificationBiodataSnapshot(
     return null;
   }
   return value as VerificationBiodataSnapshot;
+}
+
+/** Approved snapshot that can replace a declined biodata amendment. */
+export function approvedBiodataSnapshotForRejectRestore(
+  value: Prisma.JsonValue | null | undefined,
+): VerificationBiodataSnapshot | null {
+  const snapshot = parseStoredVerificationBiodataSnapshot(value);
+  if (!snapshot?.personal || !snapshot.marital) return null;
+  if (
+    !Array.isArray(snapshot.siblings) ||
+    !Array.isArray(snapshot.paternalRelatives) ||
+    !Array.isArray(snapshot.maternalRelatives)
+  ) {
+    return null;
+  }
+  return snapshot;
+}
+
+function heightUnitFromSnapshot(value: string | null | undefined): HeightUnit {
+  return value === HeightUnit.ft_in ? HeightUnit.ft_in : HeightUnit.cm;
+}
+
+function dateFromSnapshot(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function profileScalarsFromApprovedBiodataSnapshot(
+  snapshot: VerificationBiodataSnapshot,
+): Prisma.ProfileUpdateInput {
+  const personal = snapshot.personal;
+  const marital = snapshot.marital;
+  return {
+    fullName: personal.fullName,
+    gender: personal.gender,
+    dateOfBirth: dateFromSnapshot(personal.dateOfBirth),
+    maritalStatus: personal.maritalStatus,
+    divorceDetails: personal.divorceDetails,
+    childrenCount: personal.childrenCount,
+    heightUnit: heightUnitFromSnapshot(personal.heightUnit),
+    heightCm: personal.heightCm,
+    weightKg: personal.weightKg,
+    complexion: personal.complexion,
+    hasDisability: personal.hasDisability === true,
+    disabilityInfo: personal.disabilityInfo,
+    religion: personal.religion,
+    hasBeard: personal.hasBeard,
+    prayerPractice: personal.prayerPractice,
+    hijabPractice: personal.hijabPractice,
+    smokingHabit: personal.smokingHabit,
+    educationMedium: personal.educationMedium,
+    highestDegree: personal.highestDegree,
+    additionalEducationQualifications:
+      personal.additionalEducationQualifications,
+    institution: personal.institution,
+    educationYear: personal.educationYear,
+    educationSubject: personal.educationSubject,
+    occupation: personal.occupation,
+    company: personal.company,
+    designation: personal.designation,
+    monthlyIncomeRange: personal.monthlyIncomeRange,
+    currentCountry: personal.currentCountry ?? 'Bangladesh',
+    currentDivision: personal.currentDivision,
+    currentDistrict: personal.currentDistrict,
+    currentUpazila: personal.currentUpazila,
+    currentCityTown: personal.currentCityTown,
+    currentAddressLine: personal.currentAddressLine,
+    permanentCountry: personal.permanentCountry,
+    permanentDivision: personal.permanentDivision,
+    permanentDistrict: personal.permanentDistrict,
+    permanentUpazila: personal.permanentUpazila,
+    permanentCityTown: personal.permanentCityTown,
+    permanentAddressLine: personal.permanentAddressLine,
+    permanentSameAsCurrent: personal.permanentSameAsCurrent === true,
+    biography: personal.biography,
+    hobbies: personal.hobbies ?? [],
+    interests: personal.interests,
+    introduction: personal.introduction,
+    expectedMarriageTimeline: marital.expectedMarriageTimeline,
+    dowryExpectation: marital.dowryExpectation,
+    weddingCeremonyPreference: marital.weddingCeremonyPreference,
+    expectedParenthoodTimeline: marital.expectedParenthoodTimeline,
+    livingArrangements: marital.livingArrangements,
+    livingArrangementsOther: marital.livingArrangementsOther,
+    expectedKabinAmountMinBdt: marital.expectedKabinAmountMinBdt,
+    expectedKabinAmountMaxBdt: marital.expectedKabinAmountMaxBdt,
+  };
+}
+
+/**
+ * Put the last approved biodata back after an officer declines an amendment.
+ * The rejected edit must not stay on the live profile.
+ */
+export async function restoreApprovedBiodataSnapshot(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+  snapshot: VerificationBiodataSnapshot,
+) {
+  await tx.profile.update({
+    where: { id: profileId },
+    data: profileScalarsFromApprovedBiodataSnapshot(snapshot),
+  });
+
+  if (snapshot.familyInfo) {
+    const family = snapshot.familyInfo;
+    await tx.familyInfo.upsert({
+      where: { profileId },
+      create: { profileId, ...family },
+      update: family,
+    });
+  } else {
+    await tx.familyInfo.deleteMany({ where: { profileId } });
+  }
+
+  await tx.sibling.deleteMany({ where: { profileId } });
+  if (snapshot.siblings.length > 0) {
+    await tx.sibling.createMany({
+      data: snapshot.siblings.map((sibling) => ({
+        profileId,
+        relationship: sibling.relationship,
+        name: sibling.name,
+        education: sibling.education,
+        profession: sibling.profession,
+        maritalStatus: sibling.maritalStatus,
+        spouseName: sibling.spouseName,
+        spouseEducation: sibling.spouseEducation,
+        spouseProfession: sibling.spouseProfession,
+      })),
+    });
+  }
+
+  await tx.paternalRelative.deleteMany({ where: { profileId } });
+  if (snapshot.paternalRelatives.length > 0) {
+    await tx.paternalRelative.createMany({
+      data: snapshot.paternalRelatives.map((relative) => ({
+        profileId,
+        relation: relative.relation,
+        name: relative.name,
+        education: relative.education,
+        profession: relative.profession,
+      })),
+    });
+  }
+
+  await tx.maternalRelative.deleteMany({ where: { profileId } });
+  if (snapshot.maternalRelatives.length > 0) {
+    await tx.maternalRelative.createMany({
+      data: snapshot.maternalRelatives.map((relative) => ({
+        profileId,
+        relation: relative.relation,
+        name: relative.name,
+        education: relative.education,
+        profession: relative.profession,
+      })),
+    });
+  }
+
+  if (snapshot.partnerPreference) {
+    const preference = snapshot.partnerPreference;
+    const partnerData = {
+      ageMin: preference.ageMin,
+      ageMax: preference.ageMax,
+      heightUnit: heightUnitFromSnapshot(preference.heightUnit),
+      heightMinCm: preference.heightMinCm,
+      heightMaxCm: preference.heightMaxCm,
+      weightMinKg: preference.weightMinKg,
+      weightMaxKg: preference.weightMaxKg,
+      preferredDistricts: preference.preferredDistricts ?? [],
+      minimumEducation: preference.minimumEducation,
+      preferredProfession: preference.preferredProfession ?? [],
+      beardPreference: preference.beardPreference,
+      prayerPreference: preference.prayerPreference,
+      hijabPreference: preference.hijabPreference,
+      maritalStatusPref: preference.maritalStatusPref ?? [],
+      additionalNotes: preference.additionalNotes,
+    };
+    await tx.partnerPreference.upsert({
+      where: { profileId },
+      create: { profileId, ...partnerData },
+      update: partnerData,
+    });
+  } else {
+    await tx.partnerPreference.deleteMany({ where: { profileId } });
+  }
 }

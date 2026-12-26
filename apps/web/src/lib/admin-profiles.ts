@@ -1,3 +1,4 @@
+import { rejectedPhotoBlocksVerificationSubmit } from "@easymatch/shared";
 import { getApiBaseUrl } from "@/lib/api-base-url";
 import { apiFetch, readJsonResponse } from "@/lib/parse-response";
 import type { VerificationSubmission } from "@/lib/verification";
@@ -23,12 +24,19 @@ export type AdminNeedsChangeReason =
 export function needsChangeReasonsFromSubmission(detail: {
   phoneReviewStatus?: "pending" | "approved" | "rejected" | null;
   profileBiodataReviewStatus?: "pending" | "approved" | "rejected" | null;
-  photos?: { status: "pending" | "approved" | "rejected" }[];
+  photos?: { type?: "primary" | "gallery"; status: "pending" | "approved" | "rejected" }[];
   nidDocuments?: { status: "pending" | "approved" | "rejected" }[];
 }): AdminNeedsChangeReason[] {
   const reasons: AdminNeedsChangeReason[] = [];
   if (detail.profileBiodataReviewStatus === "rejected") reasons.push("biodata");
-  if (detail.photos?.some((photo) => photo.status === "rejected")) {
+  if (
+    rejectedPhotoBlocksVerificationSubmit(
+      (detail.photos ?? []).map((photo) => ({
+        type: photo.type ?? "gallery",
+        status: photo.status,
+      })),
+    )
+  ) {
     reasons.push("photo");
   }
   if (detail.nidDocuments?.some((doc) => doc.status === "rejected")) {

@@ -16,7 +16,9 @@ import { Pressable, StyleSheet, Text } from "react-native";
 import { FormSelectField, FormTextField } from "../../components/form/FormFields";
 import { FormKeyboardScrollView } from "../../components/form/FormKeyboardScrollView";
 import { ErrorState, LoadingState } from "../../components/ScreenState";
-import { tProfileMarital } from "../../i18n/messages";
+import { BiodataAmendmentSubmitButton } from "../../components/BiodataAmendmentSubmitButton";
+import { tProfileHome, tProfileMarital } from "../../i18n/messages";
+import { useBiodataAmendmentSubmit } from "../../hooks/use-biodata-amendment-submit";
 import { getApiErrorMessage } from "../../lib/api-error";
 import {
   buildUpdateMaritalPayload,
@@ -43,6 +45,8 @@ export default function EditMaritalScreen({ navigation }: EditMaritalScreenProps
   const refreshOnboarding = useOnboardingStore((s) => s.refresh);
   const isOnboardingSetup = onboardingPhase === "profile_setup";
   const copy = tProfileMarital(locale);
+  const homeCopy = tProfileHome(locale);
+  const amendmentSubmit = useBiodataAmendmentSubmit();
 
   const [form, setForm] = useState<MaritalFormState>(emptyMaritalForm());
   const [gender, setGender] = useState("");
@@ -112,7 +116,10 @@ export default function EditMaritalScreen({ navigation }: EditMaritalScreenProps
         refreshOnboarding,
         completionMissing: updated.completionMissing,
         completionPercent: updated.completionPercent,
+        biodataReviewStatus: updated.profileBiodataReviewStatus,
+        isVerified: updated.isVerified,
       });
+      amendmentSubmit.markReadyAfterSave(updated);
     } catch (err) {
       setError(getApiErrorMessage(err, copy.saveError));
     } finally {
@@ -128,6 +135,7 @@ export default function EditMaritalScreen({ navigation }: EditMaritalScreenProps
     isOnboardingSetup,
     locale,
     navigation,
+    amendmentSubmit.markReadyAfterSave,
     refreshOnboarding,
     refreshSession,
   ]);
@@ -253,6 +261,22 @@ export default function EditMaritalScreen({ navigation }: EditMaritalScreenProps
       >
         <Text style={styles.saveBtnText}>{saving ? copy.saving : copy.save}</Text>
       </Pressable>
+      <BiodataAmendmentSubmitButton
+        visible={amendmentSubmit.ready}
+        label={homeCopy.submitBiodataChanges}
+        disabled={amendmentSubmit.submitting}
+        onPress={() => {
+          void amendmentSubmit.submit().then((result) => {
+            if (result.ok) {
+              setError(null);
+              setMessage(result.message);
+            } else {
+              setMessage(null);
+              setError(result.message);
+            }
+          });
+        }}
+      />
     </FormKeyboardScrollView>
   );
 }
